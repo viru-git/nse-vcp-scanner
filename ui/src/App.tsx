@@ -34,6 +34,8 @@ interface StockSetup {
   close: number;
   changePct: number;
   status: 'BREAKOUT' | 'FORMING' | string;
+  tradeStyle?: 'INTRADAY' | 'POSITIONAL' | string;
+  setupScore?: number;
   contractions: number[];
   pivot: number;
   stopLoss: number;
@@ -646,6 +648,7 @@ export default function App() {
   const [apiUrl, setApiUrl] = useState<string>(FEED_URL);
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string>('');
+  const [styleFilter, setStyleFilter] = useState<'ALL' | 'INTRADAY' | 'POSITIONAL'>('ALL');
 
   const sectors = useMemo(() => {
     const s = new Set(stocks.map((st) => st.sector));
@@ -657,6 +660,7 @@ export default function App() {
       if (statusFilter === 'BREAKOUT' && st.status !== 'BREAKOUT') return false;
       if (statusFilter === 'FORMING' && st.status !== 'FORMING') return false;
       if (statusFilter === 'WATCHLIST' && !watchlist.includes(st.ticker)) return false;
+      if (styleFilter !== 'ALL' && st.tradeStyle !== styleFilter) return false;
 
       const finalDepth = st.contractions[st.contractions.length - 1] || 0;
       if (finalDepth > maxDepthFilter) return false;
@@ -918,7 +922,21 @@ const handleFetchLiveApi = async () => {
           </div>
         </div>
       </header>
-
+      <div className="flex gap-1.5 mb-2">
+        {(['ALL', 'INTRADAY', 'POSITIONAL'] as const).map((mode) => (
+          <button
+            key={mode}
+            onClick={() => setStyleFilter(mode)}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+              styleFilter === mode
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                : 'bg-slate-900 text-slate-400 border border-slate-800'
+            }`}
+          >
+            {mode === 'ALL' ? 'All Horizons' : mode === 'INTRADAY' ? '⚡ Intraday' : '📈 Positional / Swing'}
+          </button>
+        ))}
+      </div>
       <div className="border-b border-slate-800/80 bg-[#0b101b] px-4 py-2.5">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
