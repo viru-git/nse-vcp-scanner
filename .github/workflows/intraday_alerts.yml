@@ -1,15 +1,20 @@
 name: Market Hours Breakout Alerts
 on:
   schedule:
-    - cron: '*/15 3-10 * * 1-5' # Runs every 15 mins between 9:00 AM and 3:30 PM IST
+    - cron: '2-59/5 3-10 * * 1-5' # Every 5 mins at :02, :07, :12... (9:15 AM - 3:30 PM IST)
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: intraday-vcp-alerts
+  cancel-in-progress: false
+
 jobs:
   alert:
     runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
