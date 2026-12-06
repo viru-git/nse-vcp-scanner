@@ -678,7 +678,7 @@ export default function App() {
       }
       return true;
     });
-  }, [stocks, statusFilter, maxDepthFilter, sectorFilter, searchQuery, watchlist]);
+  }, [stocks, styleFilter, statusFilter, maxDepthFilter, sectorFilter, searchQuery, watchlist]);
 
   const activeStock = useMemo(() => {
     return (
