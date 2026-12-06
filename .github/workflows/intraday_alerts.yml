@@ -1,7 +1,5 @@
 name: Market Hours Breakout Alerts
 on:
-  schedule:
-    - cron: '2-59/5 3-10 * * 1-5' # Every 5 mins at :02, :07, :12... (9:15 AM - 3:30 PM IST)
   workflow_dispatch:
 
 permissions:
