@@ -4,14 +4,67 @@ import pandas as pd
 import numpy as np
 from scipy.signal import argrelextrema
 
-headers = {"User-Agent": "Mozilla/5.0"}
-csv_url = "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
-resp = requests.get(csv_url, headers=headers, timeout=15)
-nifty500 = pd.read_csv(io.StringIO(resp.text))
+def get_nifty500_symbols():
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/csv,text/html,application/xhtml+xml,*/*",
+        "Referer": "https://www.nseindia.com/",
+    }
+    # Source 1: Official NSE Nifty 500 CSV
+    try:
+        csv_url = "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
+        resp = requests.get(csv_url, headers=headers, timeout=15)
+        resp.raise_for_status()
+        if "Symbol" in resp.text:
+            df_list = pd.read_csv(io.StringIO(resp.text))
+            syms = [
+                (
+                    str(r["Symbol"]).strip(),
+                    str(r.get("Company Name", r["Symbol"])).strip(),
+                    str(r.get("Industry", "NSE Equity")).strip(),
+                )
+                for _, r in df_list.iterrows()
+                if pd.notna(r.get("Symbol"))
+            ]
+            if len(syms) >= 100:
+                print(f"Loaded {len(syms)} symbols from NSE CSV")
+                return syms
+    except Exception as e:
+        print(f"NSE CSV fetch skipped: {e}")
+
+    # Source 2: Wikipedia NIFTY 500 table (reliable from GitHub Actions IPs)
+    try:
+        wiki_resp = requests.get(
+            "https://en.wikipedia.org/wiki/NIFTY_500",
+            headers={"User-Agent": headers["User-Agent"]},
+            timeout=15,
+        )
+        wiki_tables = pd.read_html(io.StringIO(wiki_resp.text))
+        for tbl in wiki_tables:
+            if "Symbol" in tbl.columns:
+                syms = [
+                    (
+                        str(r["Symbol"]).strip(),
+                        str(r.get("Company Name", r["Symbol"])).strip(),
+                        str(r.get("Industry", "NSE Equity")).strip(),
+                    )
+                    for _, r in tbl.iterrows()
+                    if pd.notna(r.get("Symbol"))
+                ]
+                if len(syms) >= 100:
+                    print(f"Loaded {len(syms)} symbols from Wikipedia NIFTY 500")
+                    return syms
+    except Exception as e:
+        print(f"Wikipedia NIFTY 500 fallback failed: {e}")
+
+    return []
+
+symbols = get_nifty500_symbols()
+print(f"Total symbols queued for scan: {len(symbols)}")
 
 results = []
-for _, row in nifty500.iterrows():
-    sym = f"{row['Symbol']}.NS"
+for ticker, comp_name, sector in symbols:
+    sym = f"{ticker}.NS"
     try:
         df = yf.download(sym, period="1y", interval="1d", progress=False)
         if df.empty or len(df) < 200:
@@ -82,15 +135,12 @@ for _, row in nifty500.iterrows():
         else:
             continue
 
-        # Separate Intraday vs Positional/Long-Term Tag
-        # Intraday: High daily range (ATR% >= 2.0%), high liquidity (> 5L vol), coiled within 2.5% of pivot
         is_intraday = (atr_pct >= 2.0 and curr["Vol20"] >= 500000 and abs(dist_pivot) <= 2.5)
         trade_style = "INTRADAY" if is_intraday else "POSITIONAL"
 
-        # Rank Score (0-100): rewards tight final contraction, proximity to pivot, and volume dry-up
-        tightness_score = max(0, (8.0 - final_depth) * 5)       # up to 40 pts
-        proximity_score = max(0, (5.0 - abs(dist_pivot)) * 6) # up to 30 pts
-        dryup_score = max(0, (1.0 - vol_dry_ratio) * 30)      # up to 30 pts
+        tightness_score = max(0, (8.0 - final_depth) * 5)
+        proximity_score = max(0, (5.0 - abs(dist_pivot)) * 6)
+        dryup_score = max(0, (1.0 - vol_dry_ratio) * 30)
         setup_score = round(min(100, tightness_score + proximity_score + dryup_score), 1)
 
         candles = [
@@ -106,9 +156,9 @@ for _, row in nifty500.iterrows():
         ]
 
         results.append({
-            "ticker": row["Symbol"],
-            "name": row["Company Name"],
-            "sector": row["Industry"],
+            "ticker": ticker,
+            "name": comp_name,
+            "sector": sector,
             "tradeStyle": trade_style,
             "setupScore": setup_score,
             "atrPct": atr_pct,
@@ -125,15 +175,19 @@ for _, row in nifty500.iterrows():
             "sma50": round(float(curr["SMA50"]), 2),
             "sma150": round(float(curr["SMA150"]), 2),
             "sma200": round(float(curr["SMA200"]), 2),
-            "high52w": round(high_52w, 2),
-            "low52w": round(low_52w, 2),
+            "high52w": high_52w,
+            "low52w": low_52w,
             "candles": candles,
         })
     except Exception:
         continue
 
-# Sort by Best Bet First (BREAKOUTs first, then highest Setup Score)
-results.sort(key=lambda x: (x["status"] == "BREAKOUT", x["setupScore"]), reverse=True)
+print(f"VCP setups found: {len(results)}")
 
-with open("vcp_results.json", "w") as f:
-    json.dump({"data": results}, f)
+# Protect existing watchlist: only overwrite vcp_results.json when valid setups are returned
+if len(results) > 0:
+    results.sort(key=lambda x: (x["status"] == "BREAKOUT", x["setupScore"]), reverse=True)
+    with open("vcp_results.json", "w") as f:
+        json.dump({"data": results}, f)
+else:
+    print("0 setups returned — skipping write so existing vcp_results.json is preserved.")
