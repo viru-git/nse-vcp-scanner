@@ -6,8 +6,7 @@ from datetime import datetime, timezone, timedelta
 IST = timezone(timedelta(hours=5, minutes=30))
 now_ist = datetime.now(IST)
 
-# Only run during NSE market hours (9:15 AM - 3:30 PM IST, Mon-Fri)
-if now_ist.weekday() >= 5 or not ((9, 15) <= (now_ist.hour, now_ist.minute) <= (15, 30)):
+if now_ist.weekday() >= 5 or not ((10, 0) <= (now_ist.hour, now_ist.minute) <= (15, 0)):
     exit(0)
 
 TOPIC = os.environ.get("NTFY_TOPIC")
@@ -21,73 +20,93 @@ alert_log_file = "sent_alerts.json"
 today_str = now_ist.strftime("%Y-%m-%d")
 sent_today = json.load(open(alert_log_file)) if os.path.exists(alert_log_file) else {}
 if sent_today.get("date") != today_str:
-    sent_today = {"date": today_str, "tickers": []}
+    sent_today = {"date": today_str, "keys": []}
 
-# Fraction of 375-min NSE session elapsed (clamped between 5% and 100%)
-mins_elapsed = max(15, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15))
-day_fraction = min(1.0, max(0.05, mins_elapsed / 375.0))
+mins_elapsed = max(45, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15))
+day_fraction = min(1.0, mins_elapsed / 375.0)
 
 for stock in watchlist:
     ticker = stock["ticker"]
-    if ticker in sent_today["tickers"]:
+    style = stock.get("tradeStyle", "POSITIONAL")
+    side = stock.get("side", "LONG")
+    alert_key = f"{ticker}_{style}_{side}"
+    if alert_key in sent_today["keys"]:
         continue
 
     pivot = stock["pivot"]
     sl = stock["stopLoss"]
 
-    # Fetch 5d of 5m candles so we have a clean 20-bar intraday volume baseline
     df = yf.download(f"{ticker}.NS", period="5d", interval="5m", progress=False)
     if df.empty or len(df) < 25:
         continue
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
 
-    # Filter strictly to today's IST session candles
-    df_ist = df.copy()
-    if df_ist.index.tz is None:
-        df_ist.index = df_ist.index.tz_localize("UTC").tz_convert(IST)
+    if df.index.tz is None:
+        df.index = df.index.tz_localize("UTC").tz_convert(IST)
     else:
-        df_ist.index = df_ist.index.tz_convert(IST)
+        df.index = df.index.tz_convert(IST)
 
-    today_df = df_ist[df_ist.index.strftime("%Y-%m-%d") == today_str]
-    if today_df.empty:
+    today_df = df[df.index.strftime("%Y-%m-%d") == today_str]
+    if len(today_df) < 6:
         continue
 
     ltp = round(float(today_df["Close"].iloc[-1]), 2)
     latest_bar_vol = float(today_df["Volume"].iloc[-1])
-    avg_5m_vol = float(df_ist["Volume"].tail(25).iloc[:-1].mean())
+    avg_5m_vol = float(df["Volume"].tail(25).iloc[:-1].mean())
     bar_vol_ratio = round(latest_bar_vol / avg_5m_vol, 2) if avg_5m_vol > 0 else 0
 
-    # Estimate full-day volume pace vs prior 5-day average daily volume
-    prior_days = df_ist[df_ist.index.strftime("%Y-%m-%d") != today_str]
+    prior_days = df[df.index.strftime("%Y-%m-%d") != today_str]
     avg_daily_vol = prior_days.groupby(prior_days.index.strftime("%Y-%m-%d"))["Volume"].sum().mean()
-    today_cum_vol = float(today_df["Volume"].sum())
-    projected_rvol = round((today_cum_vol / day_fraction) / avg_daily_vol, 2) if avg_daily_vol > 0 else 0
+    projected_rvol = round((float(today_df["Volume"].sum()) / day_fraction) / avg_daily_vol, 2) if avg_daily_vol > 0 else 0
+    vol_ok = (projected_rvol >= 1.4 or bar_vol_ratio >= 2.0)
 
-    # Trigger only if LTP is currently ABOVE Pivot AND either:
-    # 1) Projected full-day RVOL >= 1.4x average, OR
-    # 2) Current 5m breakout bar volume >= 2.0x average 5m volume
-    price_confirmed = ltp >= pivot
-    volume_confirmed = (projected_rvol >= 1.4) or (bar_vol_ratio >= 2.0)
+    if style == "INTRADAY":
+        orb_high = round(float(today_df.iloc[:6]["High"].max()), 2)
+        orb_low = round(float(today_df.iloc[:6]["Low"].min()), 2)
+        tp = (today_df["High"] + today_df["Low"] + today_df["Close"]) / 3.0
+        vwap = round(float((tp * today_df["Volume"]).sum() / max(1, today_df["Volume"].sum())), 2)
 
-    if price_confirmed and volume_confirmed:
+        if side == "SHORT":
+            trigger_price = orb_low
+            stop_price = round(min(orb_high, vwap * 1.005), 2)
+            triggered = (ltp < trigger_price and ltp <= vwap) and vol_ok
+            rr_2 = round(trigger_price - 2 * max(0.05, stop_price - trigger_price), 2)
+            title = f"[INTRADAY SHORT] {ticker} Breakdown!"
+            tags = "chart_with_downwards_trend,red_circle"
+        else:
+            trigger_price = orb_high
+            stop_price = round(max(orb_low, vwap * 0.995), 2)
+            triggered = (ltp > trigger_price and ltp >= vwap) and vol_ok
+            rr_2 = round(trigger_price + 2 * max(0.05, trigger_price - stop_price), 2)
+            title = f"[INTRADAY LONG] {ticker} Breakout!"
+            tags = "zap,chart_with_upwards_trend"
+    else:
+        trigger_price = pivot
+        stop_price = sl
+        triggered = (ltp >= trigger_price) and vol_ok
+        rr_2 = round(trigger_price + 2 * max(0.05, trigger_price - stop_price), 2)
+        title = f"[SWING VCP] {ticker} Breakout!"
+        tags = "rocket,chart_with_upwards_trend"
+
+    if triggered:
+        action_word = "Short Below" if side == "SHORT" else "Buy Above"
         body = (
-            f"LTP: ₹{ltp} (Pivot: ₹{pivot}) | SL: ₹{sl}\n"
-            f"RVOL Pace: {projected_rvol}x | 5m Bar Vol: {bar_vol_ratio}x\n"
-            f"Score: {stock.get('setupScore', '-')}/100 ({stock.get('tradeStyle', 'VCP')})"
+            f"{action_word}: ₹{trigger_price} (LTP: ₹{ltp}) | SL: ₹{stop_price} | 2R Target: ₹{rr_2}\n"
+            f"RVOL Pace: {projected_rvol}x | Score: {stock.get('setupScore', '-')}/100 | Edge: {stock.get('histWinRate', '-')}%"
         )
         requests.post(
             f"https://ntfy.sh/{TOPIC}",
             data=body.encode("utf-8"),
             headers={
-                "Title": f"High-Vol VCP Breakout: {ticker}",
+                "Title": title,
                 "Priority": "high",
-                "Tags": "chart_with_upwards_trend,fire",
+                "Tags": tags,
                 "Click": "https://viru-git.github.io/nse-vcp-scanner/",
             },
             timeout=10,
         )
-        sent_today["tickers"].append(ticker)
+        sent_today["keys"].append(alert_key)
 
 with open(alert_log_file, "w") as f:
     json.dump(sent_today, f)
