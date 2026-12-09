@@ -43,6 +43,7 @@ interface StockSetup {
   volRatio: number;
   rsRating: number;
   trendScore: number;
+  side?: 'LONG' | 'SHORT'; strategyLabel?: string; histWinRate?: number;
   sma50: number;
   sma150: number;
   sma200: number;
@@ -648,7 +649,7 @@ export default function App() {
   const [apiUrl, setApiUrl] = useState<string>(FEED_URL);
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string>('');
-  const [styleFilter, setStyleFilter] = useState<'ALL' | 'INTRADAY' | 'POSITIONAL'>('ALL');
+  const [styleFilter, setStyleFilter] = useState<'ALL' | 'INTRADAY' | 'POSITIONAL'>('INTRADAY');
 
   const sectors = useMemo(() => {
     const s = new Set(stocks.map((st) => st.sector));
@@ -699,13 +700,18 @@ export default function App() {
     if (!activeStock) return null;
     const entry = activeStock.status === 'BREAKOUT' ? activeStock.close : activeStock.pivot;
     const stop = activeStock.stopLoss;
-    const riskPerShare = Math.max(entry - stop, 0.5);
+    const isShort = selectedStock.side === 'SHORT';
+    const riskPerShare = Math.max(0.05, Math.abs(selectedStock.pivot - selectedStock.stopLoss));
+    const target2R = isShort
+      ? selectedStock.pivot - 2 * riskPerShare
+      : selectedStock.pivot + 2 * riskPerShare;
+    const target3R = isShort
+      ? selectedStock.pivot - 3 * riskPerShare
+      : selectedStock.pivot + 3 * riskPerShare;
     const maxRupeeRisk = (capital * riskPct) / 100;
     const shares = Math.floor(maxRupeeRisk / riskPerShare);
     const positionValue = shares * entry;
     const allocPct = ((positionValue / capital) * 100).toFixed(1);
-    const target2R = entry + riskPerShare * 2;
-    const target3R = entry + riskPerShare * 3;
 
     return {
       entry,
@@ -1100,10 +1106,21 @@ const handleFetchLiveApi = async () => {
                                 />
                               </button>
                               <div>
-                                <div className="font-bold text-slate-100">{st.ticker}</div>
-                                <div className="text-[10px] text-slate-500 truncate max-w-[110px]">
-                                  {st.sector}
-                                </div>
+                                <div className="font-bold text-slate-100 flex items-center">
+                                  <span>{st.ticker}</span>
+                                  <span
+                                    className={`ml-1.5 px-1.5 py-0.5 text-[9px] font-bold rounded ${
+                                    st.side === 'SHORT'
+                                    ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    }`}
+                                  >
+                                    {st.side === 'SHORT' ? 'SHORT' : 'LONG'}
+                                  </span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate max-w-[110px]">
+                                {st.sector}
+                              </div>
                               </div>
                             </div>
                           </td>
