@@ -649,7 +649,7 @@ export default function App() {
   const [apiUrl, setApiUrl] = useState<string>(FEED_URL);
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string>('');
-  const [styleFilter, setStyleFilter] = useState<'ALL' | 'INTRADAY' | 'POSITIONAL'>('INTRADAY');
+  const [styleFilter, setStyleFilter] = useState<'ALL' | 'INTRADAY' | 'POSITIONAL'>('ALL');
 
   const sectors = useMemo(() => {
     const s = new Set(stocks.map((st) => st.sector));
@@ -696,18 +696,18 @@ export default function App() {
     );
   };
 
-  const riskMetrics = useMemo(() => {
+const riskMetrics = useMemo(() => {
     if (!activeStock) return null;
     const entry = activeStock.status === 'BREAKOUT' ? activeStock.close : activeStock.pivot;
     const stop = activeStock.stopLoss;
-    const isShort = selectedStock.side === 'SHORT';
-    const riskPerShare = Math.max(0.05, Math.abs(selectedStock.pivot - selectedStock.stopLoss));
+    const isShort = activeStock.side === 'SHORT';
+    const riskPerShare = Math.max(0.05, Math.abs(entry - stop));
     const target2R = isShort
-      ? selectedStock.pivot - 2 * riskPerShare
-      : selectedStock.pivot + 2 * riskPerShare;
+      ? entry - 2 * riskPerShare
+      : entry + 2 * riskPerShare;
     const target3R = isShort
-      ? selectedStock.pivot - 3 * riskPerShare
-      : selectedStock.pivot + 3 * riskPerShare;
+      ? entry - 3 * riskPerShare
+      : entry + 3 * riskPerShare;
     const maxRupeeRisk = (capital * riskPct) / 100;
     const shares = Math.floor(maxRupeeRisk / riskPerShare);
     const positionValue = shares * entry;
@@ -716,6 +716,7 @@ export default function App() {
     return {
       entry,
       stop,
+      isShort,
       riskPerShare,
       maxRupeeRisk,
       shares,
@@ -726,6 +727,8 @@ export default function App() {
     };
   }, [activeStock, capital, riskPct]);
 
+  {riskMetrics.isShort ? 'Short Trigger' : 'Buy Trigger'}
+  
   const checklistItems = useMemo(() => {
     if (!activeStock) return [];
     const { close, sma50, sma150, sma200, high52w, low52w, contractions, volRatio } = activeStock;
