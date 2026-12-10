@@ -701,6 +701,7 @@ const riskMetrics = useMemo(() => {
     const entry = activeStock.status === 'BREAKOUT' ? activeStock.close : activeStock.pivot;
     const stop = activeStock.stopLoss;
     const isShort = activeStock.side === 'SHORT';
+    const isIntraday = activeStock.tradeStyle === 'INTRADAY';
     const riskPerShare = Math.max(0.05, Math.abs(entry - stop));
     const target2R = isShort
       ? entry - 2 * riskPerShare
@@ -711,22 +712,24 @@ const riskMetrics = useMemo(() => {
     const maxRupeeRisk = (capital * riskPct) / 100;
     const shares = Math.floor(maxRupeeRisk / riskPerShare);
     const positionValue = shares * entry;
-    const allocPct = ((positionValue / capital) * 100).toFixed(1);
+    const marginRequired = isIntraday ? positionValue / 5 : positionValue;
+    const allocPct = ((marginRequired / capital) * 100).toFixed(1);
 
     return {
       entry,
       stop,
       isShort,
+      isIntraday,
       riskPerShare,
       maxRupeeRisk,
       shares,
       positionValue,
+      marginRequired,
       allocPct,
       target2R,
       target3R
     };
   }, [activeStock, capital, riskPct]);
-
   {riskMetrics.isShort ? 'Short Trigger' : 'Buy Trigger'}
   
   const checklistItems = useMemo(() => {
@@ -1226,73 +1229,88 @@ const handleFetchLiveApi = async () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {riskMetrics && (
-                    <div className="rounded-xl border border-slate-800 bg-[#0b101b] p-4">
-                      <div className="flex items-center gap-2 mb-3">
-                        <Calculator className="w-4 h-4 text-emerald-400" />
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                          Position Risk Planner
-                        </h3>
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 mt-4">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                            Position Risk Planner
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold rounded ${
+                            riskMetrics.isShort
+                            ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                            : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                            }`}
+                          >
+                            {riskMetrics.isShort ? 'SHORT SELL (MIS)' : riskMetrics.isIntraday ? 'INTRADAY LONG' : 'SWING CNC'}
+                          </span>
+                      </div>
+                        <span className="text-[11px] text-slate-400">
+                          Risk/Sh: ₹{riskMetrics.riskPerShare.toFixed(2)}
+                        </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2.5 mb-3">
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">
-                            Account Capital (₹)
-                          </label>
-                          <input
-                            type="number"
-                            value={capital}
-                            onChange={(e) => setCapital(Math.max(10000, Number(e.target.value)))}
-                            className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-xs font-mono text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">
-                            Risk Per Trade (%)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.25"
-                            value={riskPct}
-                            onChange={(e) => setRiskPct(Math.max(0.1, Number(e.target.value)))}
-                            className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-xs font-mono text-white"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 text-xs font-mono border-t border-slate-800/80 pt-2.5">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Buy Trigger (Pivot):</span>
-                          <span className="text-emerald-400 font-bold">
+                      {/* Entry, Stop-Loss, Quantity & Margin Grid */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div className="bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5">
+                          <div className="text-[10px] text-slate-400">
+                            {riskMetrics.isShort ? 'Short Trigger (Sell)' : 'Buy Trigger (Entry)'}
+                          </div>
+                          <div
+                            className={`text-sm font-bold mt-0.5 ${
+                            riskMetrics.isShort ? 'text-rose-400' : 'text-emerald-400'
+                            }`}
+                          >
                             ₹{riskMetrics.entry.toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Hard Stop-Loss:</span>
-                          <span className="text-rose-400 font-bold">
-                            ₹{riskMetrics.stop.toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Recommended Qty:</span>
-                          <span className="text-white font-bold">{riskMetrics.shares} shares</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Capital Allocation:</span>
-                          <span className="text-slate-200">
-                            ₹{Math.round(riskMetrics.positionValue).toLocaleString()} (
-                            {riskMetrics.allocPct}%)
-                          </span>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-slate-800/60">
-                          <span className="text-slate-400">2R / 3R Targets:</span>
-                          <span className="text-indigo-300">
-                            ₹{riskMetrics.target2R.toFixed(0)} / ₹{riskMetrics.target3R.toFixed(0)}
-                          </span>
-                        </div>
+                          </div>
                       </div>
+
+                      <div className="bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5">
+                        <div className="text-[10px] text-slate-400">
+                          {riskMetrics.isShort ? 'Cover Stop-Loss (SL)' : 'Hard Stop-Loss (SL)'}
+                        </div>
+                          <div className="text-sm font-bold text-amber-400 mt-0.5">
+                            ₹{riskMetrics.stop.toFixed(2)}
+                          </div>
+                        </div>
+
+                      <div className="bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5">
+                        <div className="text-[10px] text-slate-400">
+                          {riskMetrics.isShort ? 'Short Qty (Shares)' : 'Buy Qty (Shares)'}
+                        </div>
+                          <div className="text-sm font-bold text-slate-100 mt-0.5">
+                            {riskMetrics.shares} <span className="text-[10px] font-normal text-slate-400">sh</span>
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5">
+                          <div className="text-[10px] text-slate-400">
+                            {riskMetrics.isIntraday ? '5x Margin Needed' : 'CNC Capital Needed'}
+                          </div>
+                          <div className="text-sm font-bold text-indigo-400 mt-0.5">
+                            ₹{Math.round(riskMetrics.marginRequired).toLocaleString('en-IN')}{' '}
+                            <span className="text-[10px] font-normal text-slate-400">({riskMetrics.allocPct}%)</span>
+                          </div>
+                        </div>
                     </div>
-                  )}
+
+                    {/* Downside / Upside Targets */}
+                    <div className="grid grid-cols-2 gap-2.5 mt-2.5 text-xs">
+                      <div className="bg-slate-950/50 border border-slate-800/60 rounded-lg px-3 py-2 flex justify-between items-center">
+                        <span className="text-[11px] text-slate-400">
+                          {riskMetrics.isShort ? '2R Cover Target' : '2R Profit Target'}
+                        </span>
+                        <span className="font-bold text-cyan-400">₹{riskMetrics.target2R.toFixed(2)}</span>
+                      </div>
+                    <div className="bg-slate-950/50 border border-slate-800/60 rounded-lg px-3 py-2 flex justify-between items-center">
+                      <span className="text-[11px] text-slate-400">
+                        {riskMetrics.isShort ? '3R Cover Target' : '3R Profit Target'}
+                      </span>
+                      <span className="font-bold text-cyan-400">₹{riskMetrics.target3R.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
                   <div className="rounded-xl border border-slate-800 bg-[#0b101b] p-4">
                     <div className="flex items-center justify-between mb-3">
