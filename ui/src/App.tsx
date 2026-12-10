@@ -732,31 +732,65 @@ const riskMetrics = useMemo(() => {
   }, [activeStock, capital, riskPct]);
   {riskMetrics.isShort ? 'Short Trigger' : 'Buy Trigger'}
   
-  const checklistItems = useMemo(() => {
-    if (!activeStock) return [];
-    const { close, sma50, sma150, sma200, high52w, low52w, contractions, volRatio } = activeStock;
-    const lastC = contractions[contractions.length - 1] || 0;
-    return [
-      { label: 'Price > 50-Day SMA', pass: close > sma50 },
-      { label: '50 SMA > 150 SMA > 200 SMA', pass: sma50 > sma150 && sma150 > sma200 },
-      { label: 'Price ≥ 25% above 52W Low', pass: close >= low52w * 1.25 },
-      { label: 'Price within 25% of 52W High', pass: close >= high52w * 0.75 },
-      {
-        label: 'Progressive Contractions (T1 > T2 > T3)',
-        pass: contractions.length >= 2 && contractions[0] > lastC
-      },
-      { label: 'Tight Final Contraction (≤ 8%)', pass: lastC <= 8.0 },
-      { label: 'RS Rating ≥ 85', pass: activeStock.rsRating >= 85 },
-      {
-        label:
-          activeStock.status === 'BREAKOUT'
-            ? 'Breakout Volume ≥ 1.4x Avg'
-            : 'Volume Dry-Up (< 0.85x Avg)',
-        pass: activeStock.status === 'BREAKOUT' ? volRatio >= 1.4 : volRatio <= 0.85
-      }
-    ];
-  }, [activeStock]);
+  const checklistData = useMemo(() => {
+    if (!activeStock) return null;
+    const isShort = activeStock.side === 'SHORT';
+    const isIntraday = activeStock.tradeStyle === 'INTRADAY';
+    const lastContraction = activeStock.contractions?.[activeStock.contractions.length - 1] ?? 99;
 
+    if (isIntraday && isShort) {
+      const items = [
+        { label: 'Weak Trend (Price < 50-SMA / VWAP)', passed: activeStock.close <= activeStock.sma50 },
+        { label: 'Downtrend Structure (50 < 200 SMA)', passed: activeStock.sma50 < activeStock.sma200 || activeStock.close < activeStock.sma200 },
+        { label: 'Tight ORB / Inside Coil (≤ 3.5%)', passed: lastContraction <= 3.5 },
+        { label: 'Intraday Volatility (ATR ≥ 1.8%)', passed: (activeStock.atrPct ?? 0) >= 1.8 },
+        { label: 'Near / Below Breakdown Trigger', passed: activeStock.distToPivot <= 1.0 },
+        { label: 'RVOL / Breakdown Volume Confirmation', passed: activeStock.volRatio >= 1.2 || activeStock.status === 'BREAKOUT' },
+      ];
+      return {
+        title: 'INTRADAY SHORT CHECKLIST',
+        accentClass: 'text-rose-400',
+        items,
+        passedCount: items.filter((i) => i.passed).length,
+      };
+    }
+
+    if (isIntraday && !isShort) {
+      const items = [
+        { label: 'Bullish Trend (Price ≥ 50-SMA / VWAP)', passed: activeStock.close >= activeStock.sma50 },
+        { label: 'Stage 2 Alignment (50 > 150 > 200 SMA)', passed: activeStock.sma50 > activeStock.sma150 && activeStock.sma150 > activeStock.sma200 },
+        { label: 'Tight ORB / Inside Coil (≤ 3.5%)', passed: lastContraction <= 3.5 },
+        { label: 'Intraday Volatility (ATR ≥ 1.8%)', passed: (activeStock.atrPct ?? 0) >= 1.8 },
+        { label: 'Near / Above Breakout Trigger', passed: activeStock.distToPivot <= 1.0 },
+        { label: 'RVOL / Breakout Volume Confirmation', passed: activeStock.volRatio >= 1.2 || activeStock.status === 'BREAKOUT' },
+      ];
+      return {
+        title: 'INTRADAY LONG CHECKLIST',
+        accentClass: 'text-emerald-400',
+        items,
+        passedCount: items.filter((i) => i.passed).length,
+      };
+    }
+
+    const c = activeStock.contractions || [];
+    const progressive = c.length >= 2 && c[c.length - 2] > c[c.length - 1];
+    const items = [
+      { label: 'Price > 50-Day SMA', passed: activeStock.close > activeStock.sma50 },
+      { label: '50 SMA > 150 SMA > 200 SMA', passed: activeStock.sma50 > activeStock.sma150 && activeStock.sma150 > activeStock.sma200 },
+      { label: 'Price ≥ 25% above 52W Low', passed: activeStock.close >= activeStock.low52w * 1.25 },
+      { label: 'Price within 25% of 52W High', passed: activeStock.close >= activeStock.high52w * 0.75 },
+      { label: 'Progressive Contractions (T1 > T2 > T3)', passed: progressive },
+      { label: 'Tight Final Contraction (≤ 8%)', passed: lastContraction <= 8.0 },
+      { label: 'RS Rating ≥ 85', passed: activeStock.rsRating >= 85 },
+      { label: 'Volume Dry-Up (< 0.85x Avg)', passed: activeStock.volRatio < 0.85 || activeStock.status === 'BREAKOUT' },
+    ];
+    return {
+      title: 'STAGE 2 VCP CHECKLIST',
+      accentClass: 'text-indigo-400',
+      items,
+      passedCount: items.filter((i) => i.passed).length,
+    };
+  }, [activeStock]);
 
 const handleFetchLiveApi = async () => {
   setIsLoadingApi(true);
@@ -1312,28 +1346,34 @@ const handleFetchLiveApi = async () => {
                 </div>
               )}
 
-                  <div className="rounded-xl border border-slate-800 bg-[#0b101b] p-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                        Stage 2 VCP Checklist
-                      </h3>
-                      <span className="text-xs font-mono text-indigo-400">
-                        {checklistItems.filter((i) => i.pass).length}/8 Passed
-                      </span>
-                    </div>
-                    <div className="space-y-1.5">
-                      {checklistItems.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-xs">
+                  {checklistData && (
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 mt-4">
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                          {checklistData.title}
+                        </span>
+                        <span className={`text-xs font-bold ${checklistData.accentClass}`}>
+                          {checklistData.passedCount}/{checklistData.items.length} Passed
+                        </span>
+                      </div>
+
+                      <div className="space-y-2 text-xs">
+                        {checklistData.items.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between py-1 border-b border-slate-800/50 last:border-none"
+                        >
                           <span className="text-slate-300">{item.label}</span>
-                          {item.pass ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          {item.passed ? (
+                          <span className="text-emerald-400 font-bold">✓</span>
                           ) : (
-                            <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          <span className="text-rose-400 font-bold">✕</span>
                           )}
                         </div>
                       ))}
                     </div>
                   </div>
+                  )}
                 </div>
               </div>
             )}
