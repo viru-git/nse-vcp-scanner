@@ -39,10 +39,10 @@ for stock in watchlist:
     score = float(stock.get("setupScore", 0))
     winnable_pct = float(stock.get("histWinRate", 0))
     bt_trades = int(stock.get("backtestTrades", 3))
-    cap_cat = stock.get("capCategory", "Small/Mid Cap")
+    cap_cat = stock.get("capCategory", "Nifty 500")
 
-    # Enforce Conditions: Score >= 70, Backtested (>= 2 trades, Winnable >= 50%), Small Cap+
-    if score < 70.0 or bt_trades < 2 or winnable_pct < 50.0 or cap_cat == "Micro Cap":
+    # Enforce Conditions: Score > 70, Backtested (>= 2 trades, Winnable >= 50%)
+    if score <= 70.0 or bt_trades < 2 or winnable_pct < 50.0:
         continue
 
     eligible_count += 1
@@ -77,15 +77,25 @@ for stock in watchlist:
     bar_vol_ratio = round(latest_bar_vol / avg_5m_vol, 2) if avg_5m_vol > 0 else 0
 
     prior_days = df[df.index.strftime("%Y-%m-%d") != today_str]
-    avg_daily_vol = prior_days.groupby(prior_days.index.strftime("%Y-%m-%d"))["Volume"].sum().mean()
-    projected_rvol = round((float(today_df["Volume"].sum()) / day_fraction) / avg_daily_vol, 2) if avg_daily_vol > 0 else 0
-    vol_ok = (projected_rvol >= 1.15 or bar_vol_ratio >= 1.6)
+    avg_daily_vol = (
+        prior_days.groupby(prior_days.index.strftime("%Y-%m-%d"))["Volume"]
+        .sum()
+        .mean()
+    )
+    projected_rvol = (
+        round((float(today_df["Volume"].sum()) / day_fraction) / avg_daily_vol, 2)
+        if avg_daily_vol > 0
+        else 0
+    )
+    vol_ok = projected_rvol >= 1.15 or bar_vol_ratio >= 1.6
 
     if style == "INTRADAY":
         orb_high = round(float(today_df.iloc[:6]["High"].max()), 2)
         orb_low = round(float(today_df.iloc[:6]["Low"].min()), 2)
         tp = (today_df["High"] + today_df["Low"] + today_df["Close"]) / 3.0
-        vwap = round(float((tp * today_df["Volume"]).sum() / max(1, today_df["Volume"].sum())), 2)
+        vwap = round(
+            float((tp * today_df["Volume"]).sum() / max(1, today_df["Volume"].sum())), 2
+        )
 
         if side == "SHORT":
             trigger_price = orb_low
