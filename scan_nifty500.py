@@ -11,9 +11,9 @@ today_str = now_ist.strftime("%Y-%m-%d")
 
 # Minimum filters requested
 MIN_PRICE = 100.0
-MIN_SCORE = 75.0
+MIN_SCORE = 70.0
 MIN_MARKET_CAP_INR = 50_000_000_000  # ₹5,000 Crore (Small Cap floor & above)
-MIN_BACKTEST_TRADES = 3
+MIN_BACKTEST_TRADES = 2
 MIN_WINNABLE_PCT = 50.0
 
 def get_nifty500_symbols():
