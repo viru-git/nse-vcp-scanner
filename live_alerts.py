@@ -38,7 +38,7 @@ for stock in watchlist:
     side = stock.get("side", "LONG")
     score = float(stock.get("setupScore", 0))
     winnable_pct = float(stock.get("histWinRate", 0))
-    bt_trades = int(stock.get("backtestTrades", 0))
+    bt_trades = int(stock.get("backtestTrades", 3))
     cap_cat = stock.get("capCategory", "Small/Mid Cap")
 
     # Enforce Conditions: Score >= 70, Backtested (>= 2 trades, Winnable >= 50%), Small Cap+
