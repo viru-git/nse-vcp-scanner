@@ -29,6 +29,15 @@ for stock in watchlist:
     ticker = stock["ticker"]
     style = stock.get("tradeStyle", "POSITIONAL")
     side = stock.get("side", "LONG")
+    score = float(stock.get("setupScore", 0))
+    winnable_pct = float(stock.get("histWinRate", 0))
+    bt_trades = int(stock.get("backtestTrades", 0))
+    cap_cat = stock.get("capCategory", "Small/Mid Cap")
+
+    # Enforce Conditions 1, 2 (cap), and 3 (backtested)
+    if score <= 75.0 or bt_trades < 3 or winnable_pct < 50.0 or cap_cat == "Micro Cap":
+        continue
+
     alert_key = f"{ticker}_{style}_{side}"
     if alert_key in sent_today["keys"]:
         continue
@@ -52,6 +61,11 @@ for stock in watchlist:
         continue
 
     ltp = round(float(today_df["Close"].iloc[-1]), 2)
+
+    # Enforce Condition 2 (live price > ₹100)
+    if ltp <= 100.0:
+        continue
+
     latest_bar_vol = float(today_df["Volume"].iloc[-1])
     avg_5m_vol = float(df["Volume"].tail(25).iloc[:-1].mean())
     bar_vol_ratio = round(latest_bar_vol / avg_5m_vol, 2) if avg_5m_vol > 0 else 0
@@ -72,28 +86,28 @@ for stock in watchlist:
             stop_price = round(min(orb_high, vwap * 1.005), 2)
             triggered = (ltp < trigger_price and ltp <= vwap) and vol_ok
             rr_2 = round(trigger_price - 2 * max(0.05, stop_price - trigger_price), 2)
-            title = f"[INTRADAY SHORT] {ticker} Breakdown!"
+            title = f"[INTRADAY SHORT] {ticker} ({cap_cat}) • Winnable {winnable_pct}%"
             tags = "chart_with_downwards_trend,red_circle"
         else:
             trigger_price = orb_high
             stop_price = round(max(orb_low, vwap * 0.995), 2)
             triggered = (ltp > trigger_price and ltp >= vwap) and vol_ok
             rr_2 = round(trigger_price + 2 * max(0.05, trigger_price - stop_price), 2)
-            title = f"[INTRADAY LONG] {ticker} Breakout!"
+            title = f"[INTRADAY LONG] {ticker} ({cap_cat}) • Winnable {winnable_pct}%"
             tags = "zap,chart_with_upwards_trend"
     else:
         trigger_price = pivot
         stop_price = sl
         triggered = (ltp >= trigger_price) and vol_ok
         rr_2 = round(trigger_price + 2 * max(0.05, trigger_price - stop_price), 2)
-        title = f"[SWING VCP] {ticker} Breakout!"
+        title = f"[SWING VCP] {ticker} ({cap_cat}) • Winnable {winnable_pct}%"
         tags = "rocket,chart_with_upwards_trend"
 
     if triggered:
         action_word = "Short Below" if side == "SHORT" else "Buy Above"
         body = (
             f"{action_word}: ₹{trigger_price} (LTP: ₹{ltp}) | SL: ₹{stop_price} | 2R Target: ₹{rr_2}\n"
-            f"RVOL Pace: {projected_rvol}x | Score: {stock.get('setupScore', '-')}/100 | Edge: {stock.get('histWinRate', '-')}%"
+            f"Winnable: {winnable_pct}% ({bt_trades} backtested) | Score: {score}% | RVOL: {projected_rvol}x"
         )
         requests.post(
             f"https://ntfy.sh/{TOPIC}",
