@@ -1216,6 +1216,11 @@ const handleFetchLiveApi = async () => {
                         <span className="px-2 py-0.5 rounded bg-slate-800 text-[11px] font-mono text-indigo-300">
                           RS {activeStock.rsRating}
                         </span>
+                        {activeStock.histWinRate !== undefined && (
+                          <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+                            Winnable: {activeStock.histWinRate}%
+                          </span>
+                        )}
                       </div>
                     </div>
 
