@@ -5,16 +5,20 @@ from datetime import datetime, timezone, timedelta
 
 IST = timezone(timedelta(hours=5, minutes=30))
 now_ist = datetime.now(IST)
+print(f"Running live_alerts at {now_ist.strftime('%Y-%m-%d %H:%M:%S IST')}")
 
 if now_ist.weekday() >= 5 or not ((10, 0) <= (now_ist.hour, now_ist.minute) <= (15, 0)):
+    print("Outside market alert window (10:00-15:00 IST Mon-Fri). Exiting.")
     exit(0)
 
 TOPIC = os.environ.get("NTFY_TOPIC")
 if not TOPIC:
+    print("ERROR: NTFY_TOPIC secret is missing!")
     exit(0)
 
 with open("vcp_results.json") as f:
     watchlist = json.load(f).get("data", [])
+print(f"Loaded {len(watchlist)} stocks from vcp_results.json")
 
 alert_log_file = "sent_alerts.json"
 today_str = now_ist.strftime("%Y-%m-%d")
@@ -25,6 +29,9 @@ if sent_today.get("date") != today_str:
 mins_elapsed = max(45, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15))
 day_fraction = min(1.0, mins_elapsed / 375.0)
 
+eligible_count = 0
+alerts_sent = 0
+
 for stock in watchlist:
     ticker = stock["ticker"]
     style = stock.get("tradeStyle", "POSITIONAL")
@@ -34,10 +41,11 @@ for stock in watchlist:
     bt_trades = int(stock.get("backtestTrades", 0))
     cap_cat = stock.get("capCategory", "Small/Mid Cap")
 
-    # Enforce Conditions 1, 2 (cap), and 3 (backtested)
-    if score <= 75.0 or bt_trades < 3 or winnable_pct < 50.0 or cap_cat == "Micro Cap":
+    # Enforce Conditions: Score >= 70, Backtested (>= 2 trades, Winnable >= 50%), Small Cap+
+    if score < 70.0 or bt_trades < 2 or winnable_pct < 50.0 or cap_cat == "Micro Cap":
         continue
 
+    eligible_count += 1
     alert_key = f"{ticker}_{style}_{side}"
     if alert_key in sent_today["keys"]:
         continue
@@ -61,8 +69,6 @@ for stock in watchlist:
         continue
 
     ltp = round(float(today_df["Close"].iloc[-1]), 2)
-
-    # Enforce Condition 2 (live price > ₹100)
     if ltp <= 100.0:
         continue
 
@@ -73,7 +79,7 @@ for stock in watchlist:
     prior_days = df[df.index.strftime("%Y-%m-%d") != today_str]
     avg_daily_vol = prior_days.groupby(prior_days.index.strftime("%Y-%m-%d"))["Volume"].sum().mean()
     projected_rvol = round((float(today_df["Volume"].sum()) / day_fraction) / avg_daily_vol, 2) if avg_daily_vol > 0 else 0
-    vol_ok = (projected_rvol >= 1.4 or bar_vol_ratio >= 2.0)
+    vol_ok = (projected_rvol >= 1.15 or bar_vol_ratio >= 1.6)
 
     if style == "INTRADAY":
         orb_high = round(float(today_df.iloc[:6]["High"].max()), 2)
@@ -103,13 +109,18 @@ for stock in watchlist:
         title = f"[SWING VCP] {ticker} ({cap_cat}) • Winnable {winnable_pct}%"
         tags = "rocket,chart_with_upwards_trend"
 
+    print(
+        f"Check {ticker} [{style}/{side}]: LTP={ltp}, Trigger={trigger_price}, "
+        f"RVOL={projected_rvol}x, BarVol={bar_vol_ratio}x, Score={score}, Win={winnable_pct}% -> Triggered={triggered}"
+    )
+
     if triggered:
         action_word = "Short Below" if side == "SHORT" else "Buy Above"
         body = (
             f"{action_word}: ₹{trigger_price} (LTP: ₹{ltp}) | SL: ₹{stop_price} | 2R Target: ₹{rr_2}\n"
             f"Winnable: {winnable_pct}% ({bt_trades} backtested) | Score: {score}% | RVOL: {projected_rvol}x"
         )
-        requests.post(
+        r = requests.post(
             f"https://ntfy.sh/{TOPIC}",
             data=body.encode("utf-8"),
             headers={
@@ -120,7 +131,10 @@ for stock in watchlist:
             },
             timeout=10,
         )
+        print(f"Sent ntfy alert for {ticker}: HTTP {r.status_code}")
         sent_today["keys"].append(alert_key)
+        alerts_sent += 1
 
+print(f"Summary: Eligible={eligible_count}/{len(watchlist)}, AlertsSent={alerts_sent}")
 with open(alert_log_file, "w") as f:
     json.dump(sent_today, f)
