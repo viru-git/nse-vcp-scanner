@@ -1,8 +1,8 @@
 name: Daily NSE VCP Scan
 on:
   schedule:
-    - cron: '20 4 * * 1-5'   # 9:50 AM IST: Morning 30-min ORB + VWAP (Long & Short)
-    - cron: '30 10 * * 1-5'  # 4:00 PM IST: End-of-day Stage 2 VCP Swing Scan
+    - cron: '20 4 * * 1-5'   # 9:50 AM IST: Morning 30-min ORB + VWAP + CVD Scan
+    - cron: '45 10 * * 1-5'  # 4:15 PM IST: EOD AI Grading + Self-Tuning + Swing VCP Scan
   workflow_dispatch:
 
 permissions:
@@ -17,10 +17,17 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install yfinance pandas numpy scipy requests lxml
-      - run: python scan_nifty500.py
-      - run: |
+      - name: Run EOD Self-Learning Optimizer
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python daily_optimizer.py
+      - name: Run Nifty 500 Dual-Horizon Scan
+        run: python scan_nifty500.py
+      - name: Commit Updated Setups & Learned State
+        run: |
           git config user.name "VCP Scanner Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add vcp_results.json
-          git commit -m "Update dual-horizon Long/Short NSE setups" || exit 0
-          git push
+          git add vcp_results.json strategy_state.json trade_journal.json || true
+          git commit -m "Update setups and self-tuned strategy state" || exit 0
+          git pull --rebase origin main || true
+          git push || true
