@@ -234,7 +234,7 @@ for ticker, comp_name, sector in symbols:
         # 1. SWING / POSITIONAL VCP (LONG)
         # ==========================================================
         pos_cfg = strat_cfg["POSITIONAL_LONG"]
-        if is_stage2_up and nifty_regime != "BEARISH":
+        if is_stage2_up :
             long_win_pct, long_trades, long_ev = quick_historical_edge(df, side="LONG")
             if (
                 long_trades >= MIN_BACKTEST_TRADES
@@ -347,10 +347,7 @@ for ticker, comp_name, sector in symbols:
                             dist_high = round(((orb_high - ltp_now) / orb_high) * 100, 2)
                             if (
                                 is_stage2_up
-                                and nifty_regime != "BEARISH"
                                 and ltp_now >= vwap
-                                and ltp_now >= session_poc
-                                and cvd > 0
                                 and -2.5 <= dist_high <= 2.0
                             ):
                                 win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
@@ -403,10 +400,7 @@ for ticker, comp_name, sector in symbols:
                             dist_low = round(((ltp_now - orb_low) / orb_low) * 100, 2)
                             if (
                                 is_stage4_down
-                                and nifty_regime != "BULLISH"
                                 and ltp_now <= vwap
-                                and ltp_now <= session_poc
-                                and cvd < 0
                                 and -2.5 <= dist_low <= 2.0
                             ):
                                 win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
