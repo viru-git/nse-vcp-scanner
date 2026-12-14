@@ -25,6 +25,7 @@ strat_cfg = state.get("strategies", DEFAULT_STATE["strategies"])
 
 MIN_PRICE = 100.0
 MIN_BACKTEST_TRADES = 2
+WATCHLIST_MIN_SCORE = 65.0  # Broad watchlist floor for UI; live_alerts.py enforces strict self-tuned minScore
 
 
 def get_nifty500_symbols():
@@ -78,22 +79,6 @@ def get_nifty500_symbols():
     return []
 
 
-def get_nifty_regime():
-    """Returns ('BULLISH' | 'BEARISH' | 'NEUTRAL', nifty_close, nifty_20ema)."""
-    try:
-        ndf = yf.download("^NSEI", period="3mo", interval="1d", progress=False)
-        if ndf.empty or len(ndf) < 25:
-            return "NEUTRAL", 0.0, 0.0
-        if isinstance(ndf.columns, pd.MultiIndex):
-            ndf.columns = ndf.columns.get_level_values(0)
-        ema20 = float(ndf["Close"].ewm(span=20).mean().iloc[-1])
-        close = float(ndf["Close"].iloc[-1])
-        regime = "BULLISH" if close >= ema20 else "BEARISH"
-        return regime, round(close, 2), round(ema20, 2)
-    except Exception:
-        return "NEUTRAL", 0.0, 0.0
-
-
 def compute_volume_footprint_5m(tdf):
     """Approximates Order-Flow CVD, Closing Range %, and Session Point of Control (POC)."""
     rng = (tdf["High"] - tdf["Low"]).replace(0, np.nan)
@@ -104,12 +89,10 @@ def compute_volume_footprint_5m(tdf):
     last_rng = max(0.05, float(last_bar["High"] - last_bar["Low"]))
     close_pos_pct = round(((float(last_bar["Close"]) - float(last_bar["Low"])) / last_rng) * 100, 1)
 
-    # 10-bucket Volume Profile POC
     low_min, high_max = float(tdf["Low"].min()), float(tdf["High"].max())
     if high_max > low_min:
         bins = np.linspace(low_min, high_max, 11)
-        idx = np.digitize(tdf["Close"].values, bins) - 1
-        idx = np.clip(idx, 0, 9)
+        idx = np.clip(np.digitize(tdf["Close"].values, bins) - 1, 0, 9)
         vol_by_bin = np.bincount(idx, weights=tdf["Volume"].values, minlength=10)
         poc_bin = int(np.argmax(vol_by_bin))
         session_poc = round(float((bins[poc_bin] + bins[poc_bin + 1]) / 2.0), 2)
@@ -169,9 +152,6 @@ def quick_historical_edge(df, side="LONG"):
     ev_r = round(float(np.mean(r_outcomes)), 2)
     return win_pct, total, ev_r
 
-
-nifty_regime, nifty_close, nifty_ema20 = get_nifty_regime()
-print(f"Nifty 50 Regime: {nifty_regime} (Close={nifty_close}, 20EMA={nifty_ema20})")
 
 symbols = get_nifty500_symbols()
 results = []
@@ -234,13 +214,9 @@ for ticker, comp_name, sector in symbols:
         # 1. SWING / POSITIONAL VCP (LONG)
         # ==========================================================
         pos_cfg = strat_cfg["POSITIONAL_LONG"]
-        if is_stage2_up :
+        if is_stage2_up:
             long_win_pct, long_trades, long_ev = quick_historical_edge(df, side="LONG")
-            if (
-                long_trades >= MIN_BACKTEST_TRADES
-                and long_win_pct >= pos_cfg["minWinPct"]
-                and long_ev > 0.0
-            ):
+            if long_trades >= MIN_BACKTEST_TRADES and long_win_pct >= pos_cfg["minWinPct"]:
                 h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=4)[0]
                 l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=4)[0]
                 contractions = []
@@ -262,21 +238,21 @@ for ticker, comp_name, sector in symbols:
                         vol_ratio = round(float(curr["Volume"] / curr["Vol20"]), 2)
                         dist_pivot = round(((pivot - close) / pivot) * 100, 2)
 
-                        if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-1.5 <= dist_pivot <= 5.0):
+                        if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-2.0 <= dist_pivot <= 5.5):
                             vcp_status = "BREAKOUT" if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) else "FORMING"
                             pp_bonus = 6.0 if pocket_pivot else 0.0
                             swing_score = round(
                                 min(
                                     100,
                                     max(0, (8.0 - final_depth) * 3.5)
-                                    + max(0, (5.0 - abs(dist_pivot)) * 4.5)
+                                    + max(0, (5.5 - abs(dist_pivot)) * 4.5)
                                     + (long_win_pct * 0.40)
                                     + (long_ev * 12.0)
                                     + pp_bonus,
                                 ),
                                 1,
                             )
-                            if swing_score >= pos_cfg["minScore"]:
+                            if swing_score >= WATCHLIST_MIN_SCORE:
                                 results.append({
                                     "ticker": ticker,
                                     "name": f"{comp_name} ({cap_label}{' • PocketPivot' if pocket_pivot else ''})",
@@ -341,24 +317,24 @@ for ticker, comp_name, sector in symbols:
                         rvol = round(float((tdf["Volume"].sum() / day_frac) / curr["Vol20"]), 2)
                         orb_range_pct = ((orb_high - orb_low) / orb_high) * 100
 
-                        if orb_range_pct <= 3.5:
+                        if orb_range_pct <= 4.0:
                             # --- 2A. INTRADAY LONG ---
                             il_cfg = strat_cfg["INTRADAY_LONG"]
                             dist_high = round(((orb_high - ltp_now) / orb_high) * 100, 2)
                             if (
                                 is_stage2_up
                                 and ltp_now >= vwap
-                                and -2.5 <= dist_high <= 2.0
+                                and -4.0 <= dist_high <= 3.0
                             ):
                                 win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
                                 score_l = round(
-                                    min(100, (rvol * 20) + (win_l * 0.45) + (ev_l * 10) + max(0, (2.0 - abs(dist_high)) * 10)),
+                                    min(100, (rvol * 20) + (win_l * 0.45) + (ev_l * 10) + max(0, (3.0 - abs(dist_high)) * 8)),
                                     1,
                                 )
-                                if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= il_cfg["minScore"]:
+                                if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= WATCHLIST_MIN_SCORE:
                                     status_l = (
                                         "BREAKOUT"
-                                        if (ltp_now > orb_high and rvol >= il_cfg["minRvol"] and close_pos_pct >= 65.0)
+                                        if (ltp_now > orb_high and rvol >= il_cfg["minRvol"] and cvd > 0)
                                         else "FORMING"
                                     )
                                     sl_l = round(max(orb_low, min(vwap, session_poc) * 0.995), 2)
@@ -401,17 +377,17 @@ for ticker, comp_name, sector in symbols:
                             if (
                                 is_stage4_down
                                 and ltp_now <= vwap
-                                and -2.5 <= dist_low <= 2.0
+                                and -4.0 <= dist_low <= 3.0
                             ):
                                 win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
                                 score_s = round(
-                                    min(100, (rvol * 20) + (win_s * 0.45) + (ev_s * 10) + max(0, (2.0 - abs(dist_low)) * 10)),
+                                    min(100, (rvol * 20) + (win_s * 0.45) + (ev_s * 10) + max(0, (3.0 - abs(dist_low)) * 8)),
                                     1,
                                 )
-                                if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= is_cfg["minScore"]:
+                                if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= WATCHLIST_MIN_SCORE:
                                     status_s = (
                                         "BREAKOUT"
-                                        if (ltp_now < orb_low and rvol >= is_cfg["minRvol"] and close_pos_pct <= 35.0)
+                                        if (ltp_now < orb_low and rvol >= is_cfg["minRvol"] and cvd < 0)
                                         else "FORMING"
                                     )
                                     sl_s = round(min(orb_high, max(vwap, session_poc) * 1.005), 2)
@@ -456,10 +432,10 @@ for ticker, comp_name, sector in symbols:
                     if is_stage2_up:
                         high_20d = round(float(df["High"].tail(20).max()), 2)
                         dist_20d = round(((high_20d - close) / high_20d) * 100, 2)
-                        if 0 <= dist_20d <= 2.5:
+                        if 0 <= dist_20d <= 3.0:
                             win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
-                            score_l = round(min(100, (atr_pct * 8) + (win_l * 0.5) + (ev_l * 10) + (2.5 - dist_20d) * 10), 1)
-                            if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= il_cfg["minScore"]:
+                            score_l = round(min(100, (atr_pct * 8) + (win_l * 0.5) + (ev_l * 10) + (3.0 - dist_20d) * 8), 1)
+                            if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= WATCHLIST_MIN_SCORE:
                                 results.append({
                                     "ticker": ticker,
                                     "name": f"{comp_name} ({cap_label})",
@@ -493,10 +469,10 @@ for ticker, comp_name, sector in symbols:
                     elif is_stage4_down:
                         low_20d = round(float(df["Low"].tail(20).min()), 2)
                         dist_20d = round(((close - low_20d) / low_20d) * 100, 2)
-                        if 0 <= dist_20d <= 2.5:
+                        if 0 <= dist_20d <= 3.0:
                             win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
-                            score_s = round(min(100, (atr_pct * 8) + (win_s * 0.5) + (ev_s * 10) + (2.5 - dist_20d) * 10), 1)
-                            if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= is_cfg["minScore"]:
+                            score_s = round(min(100, (atr_pct * 8) + (win_s * 0.5) + (ev_s * 10) + (3.0 - dist_20d) * 8), 1)
+                            if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= WATCHLIST_MIN_SCORE:
                                 results.append({
                                     "ticker": ticker,
                                     "name": f"{comp_name} ({cap_label})",
