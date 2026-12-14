@@ -155,7 +155,7 @@ for stock in watchlist:
             regime_ok = nifty_bias != "BULLISH"
             triggered = (ltp < trigger_price and ltp <= vwap) and vol_ok and footprint_ok and regime_ok
             rr_2 = round(trigger_price - 2 * max(0.05, stop_price - trigger_price), 2)
-            title = f"[INTRADAY SHORT] {ticker} • Win {winnable_pct}% (EV +{ev_r}R)"
+            title = f"[INTRADAY SHORT] {ticker} | Win {winnable_pct}% (EV +{ev_r}R)"
             tags = "chart_with_downwards_trend,red_circle"
         else:
             trigger_price = orb_high
@@ -164,7 +164,7 @@ for stock in watchlist:
             regime_ok = nifty_bias != "BEARISH"
             triggered = (ltp > trigger_price and ltp >= vwap) and vol_ok and footprint_ok and regime_ok
             rr_2 = round(trigger_price + 2 * max(0.05, trigger_price - stop_price), 2)
-            title = f"[INTRADAY LONG] {ticker} • Win {winnable_pct}% (EV +{ev_r}R)"
+            title = f"[INTRADAY LONG] {ticker} | Win {winnable_pct}% (EV +{ev_r}R)"
             tags = "zap,chart_with_upwards_trend"
     else:
         trigger_price = stock["pivot"]
@@ -173,7 +173,7 @@ for stock in watchlist:
         regime_ok = nifty_bias != "BEARISH"
         triggered = (ltp >= trigger_price) and vol_ok and footprint_ok and regime_ok
         rr_2 = round(trigger_price + 2 * max(0.05, trigger_price - stop_price), 2)
-        title = f"[SWING VCP] {ticker} • Win {winnable_pct}% (EV +{ev_r}R)"
+        title = f"[SWING VCP] {ticker} | Win {winnable_pct}% (EV +{ev_r}R)"
         tags = "rocket,chart_with_upwards_trend"
 
     print(
