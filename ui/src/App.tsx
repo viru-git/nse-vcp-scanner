@@ -656,31 +656,37 @@ export default function App() {
     return ['ALL', ...Array.from(s)];
   }, [stocks]);
 
-  const filteredStocks = useMemo(() => {
-    return stocks.filter((st) => {
-      if (statusFilter === 'BREAKOUT' && st.status !== 'BREAKOUT') return false;
-      if (statusFilter === 'FORMING' && st.status !== 'FORMING') return false;
-      if (statusFilter === 'WATCHLIST' && !watchlist.includes(st.ticker)) return false;
-      if (styleFilter !== 'ALL' && st.tradeStyle !== styleFilter) return false;
+const filteredStocks = useMemo(() => {
+    return stocks
+      .filter((st) => {
+        if (statusFilter === 'BREAKOUT' && st.status !== 'BREAKOUT') return false;
+        if (statusFilter === 'FORMING' && st.status !== 'FORMING') return false;
+        if (statusFilter === 'WATCHLIST' && !watchlist.includes(st.ticker)) return false;
+        if (styleFilter !== 'ALL' && st.tradeStyle !== styleFilter) return false;
 
-      const finalDepth = st.contractions[st.contractions.length - 1] || 0;
-      if (finalDepth > maxDepthFilter) return false;
-      if (sectorFilter !== 'ALL' && st.sector !== sectorFilter) return false;
+        const finalDepth = st.contractions[st.contractions.length - 1] || 0;
+        if (finalDepth > maxDepthFilter) return false;
+        if (sectorFilter !== 'ALL' && st.sector !== sectorFilter) return false;
 
-      if (searchQuery.trim() !== '') {
-        const q = searchQuery.toLowerCase();
-        if (
-          !st.ticker.toLowerCase().includes(q) &&
-          !st.name.toLowerCase().includes(q) &&
-          !st.sector.toLowerCase().includes(q)
-        ) {
-          return false;
+        if (searchQuery.trim() !== '') {
+          const q = searchQuery.toLowerCase();
+          if (
+            !st.ticker.toLowerCase().includes(q) &&
+            !st.name.toLowerCase().includes(q) &&
+            !st.sector.toLowerCase().includes(q)
+          ) {
+            return false;
+          }
         }
-      }
-      return true;
-    });
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.status === 'BREAKOUT' && b.status !== 'BREAKOUT') return -1;
+        if (a.status !== 'BREAKOUT' && b.status === 'BREAKOUT') return 1;
+        return (b.setupScore ?? 0) - (a.setupScore ?? 0);
+      });
   }, [stocks, styleFilter, statusFilter, maxDepthFilter, sectorFilter, searchQuery, watchlist]);
-
+  
   const activeStock = useMemo(() => {
     return (
       filteredStocks.find((s) => s.ticker === selectedTicker) ||
