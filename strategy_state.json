@@ -15,9 +15,9 @@
       "minRvol": 1.25,
       "minWinPct": 50.0,
       "weight": 1.0,
-      "rollingEV": 0.0,
-      "trades": 0,
-      "wins": 0
+      "rollingEV": 0.165,
+      "trades": 2,
+      "wins": 2
     },
     "POSITIONAL_LONG": {
       "minScore": 72.0,
@@ -29,5 +29,11 @@
       "wins": 0
     }
   },
-  "dailyHistory": []
+  "dailyHistory": [
+    {
+      "date": "2026-12-14",
+      "trades": 2,
+      "netR": 0.84
+    }
+  ]
 }
