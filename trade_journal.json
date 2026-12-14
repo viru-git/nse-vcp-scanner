@@ -10,9 +10,9 @@
     "score": 80.4,
     "rvol": 2.66,
     "winnablePct": 50.0,
-    "graded": false,
+    "graded": true,
     "status": "EOD_EXIT",
-    "outcomeR": 0.71
+    "outcomeR": 1.13
   },
   {
     "timestamp": "2026-12-14 10:28:55",
@@ -25,8 +25,8 @@
     "score": 72.9,
     "rvol": 1.36,
     "winnablePct": 50.0,
-    "graded": false,
+    "graded": true,
     "status": "EOD_EXIT",
-    "outcomeR": 0.13
+    "outcomeR": 0.85
   }
 ]
