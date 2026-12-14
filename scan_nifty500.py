@@ -531,10 +531,9 @@ for ticker, comp_name, sector in symbols:
         continue
 
 print(f"Scan complete: {len(results)} institutional-grade setups found.")
-if len(results) > 0:
-    results.sort(
-        key=lambda x: (x["status"] == "BREAKOUT", x.get("expectancyR", 0), x["setupScore"]),
-        reverse=True,
-    )
-    with open("vcp_results.json", "w") as f:
-        json.dump({"data": results}, f)
+results.sort(
+    key=lambda x: (x["status"] == "BREAKOUT", x.get("expectancyR", 0), x["setupScore"]),
+    reverse=True,
+)
+with open("vcp_results.json", "w") as f:
+    json.dump({"updatedAt": now_ist.strftime("%Y-%m-%d %H:%M IST"), "data": results}, f)
