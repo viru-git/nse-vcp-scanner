@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "timestamp": "2026-12-14 10:28:55",
+    "ticker": "SUNTV",
+    "tradeStyle": "INTRADAY",
+    "side": "SHORT",
+    "triggerPrice": 606.85,
+    "stopLoss": 623.3,
+    "target2R": 573.95,
+    "score": 80.4,
+    "rvol": 2.66,
+    "winnablePct": 50.0,
+    "graded": false
+  },
+  {
+    "timestamp": "2026-12-14 10:28:55",
+    "ticker": "KAYNES",
+    "tradeStyle": "INTRADAY",
+    "side": "SHORT",
+    "triggerPrice": 2675.9,
+    "stopLoss": 2697.49,
+    "target2R": 2632.72,
+    "score": 72.9,
+    "rvol": 1.36,
+    "winnablePct": 50.0,
+    "graded": false
+  }
+]
