@@ -137,6 +137,6 @@ if TOPIC and (graded_today or tuning_notes):
     requests.post(
         f"https://ntfy.sh/{TOPIC}",
         data=summary_body.encode("utf-8"),
-        headers={"Title": f"[EOD AI REVIEW] {today_str} • {net_r:+.2f}R", "Tags": "bar_chart,brain"},
+        headers={"Title": f"[EOD AI REVIEW] {today_str} | {net_r:+.2f}R", "Tags": "bar_chart,brain"},
         timeout=10,
     )
