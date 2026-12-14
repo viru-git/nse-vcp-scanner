@@ -25,7 +25,7 @@ strat_cfg = state.get("strategies", DEFAULT_STATE["strategies"])
 
 MIN_PRICE = 100.0
 MIN_BACKTEST_TRADES = 2
-WATCHLIST_MIN_SCORE = 65.0  # Broad watchlist floor for UI; live_alerts.py enforces strict self-tuned minScore
+WATCHLIST_MIN_SCORE = 55.0  # Broad watchlist floor for UI; live_alerts.py enforces strict self-tuned minScore
 
 
 def get_nifty500_symbols():
@@ -317,14 +317,14 @@ for ticker, comp_name, sector in symbols:
                         rvol = round(float((tdf["Volume"].sum() / day_frac) / curr["Vol20"]), 2)
                         orb_range_pct = ((orb_high - orb_low) / orb_high) * 100
 
-                        if orb_range_pct <= 4.0:
+                        if orb_range_pct <= 6.0:
                             # --- 2A. INTRADAY LONG ---
                             il_cfg = strat_cfg["INTRADAY_LONG"]
                             dist_high = round(((orb_high - ltp_now) / orb_high) * 100, 2)
                             if (
                                 is_stage2_up
                                 and ltp_now >= vwap
-                                and -4.0 <= dist_high <= 3.0
+                                and -6.0 <= dist_high <= 4.0
                             ):
                                 win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
                                 score_l = round(
@@ -377,7 +377,7 @@ for ticker, comp_name, sector in symbols:
                             if (
                                 is_stage4_down
                                 and ltp_now <= vwap
-                                and -4.0 <= dist_low <= 3.0
+                                and -6.0 <= dist_low <= 4.0
                             ):
                                 win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
                                 score_s = round(
