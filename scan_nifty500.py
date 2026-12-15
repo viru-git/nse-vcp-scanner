@@ -201,15 +201,15 @@ def run_scan():
             # ==========================================================
             pos_cfg = strat_cfg["POSITIONAL_LONG"]
             is_swing_uptrend = (
-                curr["Close"] >= curr["SMA50"] * 0.97
-                and curr["SMA50"] > curr["SMA150"] > curr["SMA200"]
-                and curr["SMA200"] > df["SMA200"].iloc[-22]
+                curr["Close"] >= curr["SMA50"] * 0.96
+                and curr["SMA50"] > curr["SMA200"]
+                and curr["SMA150"] > curr["SMA200"]
             )
             if is_swing_uptrend:
                 long_win_pct, long_trades, long_ev = quick_historical_edge(df, side="LONG")
                 if long_trades >= 1 and long_win_pct >= 45.0:
-                    h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=3)[0]
-                    l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=3)[0]
+                    h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=2)[0]
+                    l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=2)[0]
                     contractions = []
                     for hi in h_idx:
                         next_lows = [li for li in l_idx if li > hi]
@@ -220,23 +220,31 @@ def run_scan():
                             if depth >= 1.5:
                                 contractions.append({"high": sh, "low": sl, "depth": depth})
 
-                    if len(contractions) >= 2:
+                    # Fallback: 10-day tight handle consolidation near highs
+                    if len(contractions) < 2:
+                        h10 = float(df["High"].tail(12).max())
+                        l10 = float(df["Low"].tail(10).min())
+                        d10 = round(((h10 - l10) / h10) * 100, 1)
+                        if 1.5 <= d10 <= 8.5:
+                            contractions.append({"high": h10, "low": l10, "depth": d10})
+
+                    if len(contractions) >= 1:
                         final_depth = contractions[-1]["depth"]
                         vol_dry_ratio = round(float(df["Volume"].tail(10).mean() / curr["Vol50"]), 2)
-                        if contractions[-2]["depth"] >= final_depth * 0.85 and final_depth <= 12.0 and vol_dry_ratio <= 1.25:
+                        if final_depth <= 10.0 and vol_dry_ratio <= 1.30:
                             pivot = round(contractions[-1]["high"], 2)
                             sl_swing = round(contractions[-1]["low"], 2)
                             vol_ratio = round(float(curr["Volume"] / curr["Vol20"]), 2)
                             dist_pivot = round(((pivot - close) / pivot) * 100, 2)
 
-                            if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-3.0 <= dist_pivot <= 7.5):
+                            if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-3.0 <= dist_pivot <= 7.0):
                                 vcp_status = "BREAKOUT" if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) else "FORMING"
                                 pp_bonus = 6.0 if pocket_pivot else 0.0
                                 swing_score = round(
                                     min(
                                         100,
-                                        max(0, (12.0 - final_depth) * 2.8)
-                                        + max(0, (7.5 - abs(dist_pivot)) * 3.8)
+                                        max(0, (10.0 - final_depth) * 3.0)
+                                        + max(0, (7.0 - abs(dist_pivot)) * 4.0)
                                         + (long_win_pct * 0.40)
                                         + (max(0, long_ev) * 10.0)
                                         + pp_bonus,
