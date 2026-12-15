@@ -10,6 +10,8 @@ now_ist = datetime.now(IST)
 today_str = now_ist.strftime("%Y-%m-%d")
 
 STATE_FILE = "strategy_state.json"
+RESULTS_FILE = "vcp_results.json"
+
 DEFAULT_STATE = {
     "lastUpdated": today_str,
     "strategies": {
@@ -25,7 +27,11 @@ strat_cfg = state.get("strategies", DEFAULT_STATE["strategies"])
 
 MIN_PRICE = 100.0
 MIN_BACKTEST_TRADES = 2
-WATCHLIST_MIN_SCORE = 55.0  # Broad watchlist floor for UI; live_alerts.py enforces strict self-tuned minScore
+WATCHLIST_MIN_SCORE = 55.0
+
+
+def to_ascii(text):
+    return str(text).encode("ascii", "ignore").decode("ascii").strip()
 
 
 def get_nifty500_symbols():
@@ -33,54 +39,34 @@ def get_nifty500_symbols():
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Referer": "https://www.nseindia.com/",
     }
-    try:
-        resp = requests.get(
-            "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
-            headers=headers,
-            timeout=15,
-        )
-        if resp.status_code == 200 and "Symbol" in resp.text:
-            df_list = pd.read_csv(io.StringIO(resp.text))
-            syms = [
-                (
-                    str(r["Symbol"]).strip(),
-                    str(r.get("Company Name", r["Symbol"])).strip(),
-                    str(r.get("Industry", "NSE Equity")).strip(),
-                )
-                for _, r in df_list.iterrows()
-                if pd.notna(r.get("Symbol"))
-            ]
-            if len(syms) >= 100:
-                return syms
-    except Exception:
-        pass
-
-    try:
-        wiki_resp = requests.get(
-            "https://en.wikipedia.org/wiki/NIFTY_500",
-            headers={"User-Agent": headers["User-Agent"]},
-            timeout=15,
-        )
-        for tbl in pd.read_html(io.StringIO(wiki_resp.text)):
-            if "Symbol" in tbl.columns:
-                syms = [
-                    (
-                        str(r["Symbol"]).strip(),
-                        str(r.get("Company Name", r["Symbol"])).strip(),
-                        str(r.get("Industry", "NSE Equity")).strip(),
-                    )
-                    for _, r in tbl.iterrows()
-                    if pd.notna(r.get("Symbol"))
-                ]
-                if len(syms) >= 100:
-                    return syms
-    except Exception:
-        pass
+    for url, is_csv in [
+        ("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv", True),
+        ("https://en.wikipedia.org/wiki/NIFTY_500", False),
+    ]:
+        try:
+            resp = requests.get(url, headers=headers, timeout=15)
+            if resp.status_code != 200:
+                continue
+            tables = [pd.read_csv(io.StringIO(resp.text))] if is_csv else pd.read_html(io.StringIO(resp.text))
+            for tbl in tables:
+                if "Symbol" in tbl.columns:
+                    syms = [
+                        (
+                            to_ascii(r["Symbol"]),
+                            to_ascii(r.get("Company Name", r["Symbol"])),
+                            to_ascii(r.get("Industry", "NSE Equity")),
+                        )
+                        for _, r in tbl.iterrows()
+                        if pd.notna(r.get("Symbol"))
+                    ]
+                    if len(syms) >= 100:
+                        return syms
+        except Exception:
+            continue
     return []
 
 
 def compute_volume_footprint_5m(tdf):
-    """Approximates Order-Flow CVD, Closing Range %, and Session Point of Control (POC)."""
     rng = (tdf["High"] - tdf["Low"]).replace(0, np.nan)
     bar_delta = ((tdf["Close"] - tdf["Low"]) - (tdf["High"] - tdf["Close"])) / rng * tdf["Volume"]
     cvd = float(bar_delta.fillna(0).sum())
@@ -103,7 +89,6 @@ def compute_volume_footprint_5m(tdf):
 
 
 def has_pocket_pivot(df):
-    """Checks if recent up-day volume exceeded the highest down-day volume of prior 10 sessions."""
     recent = df.tail(12).copy()
     if len(recent) < 11:
         return False
@@ -115,7 +100,6 @@ def has_pocket_pivot(df):
 
 
 def quick_historical_edge(df, side="LONG"):
-    """Backtests 1-year historical setups; returns (winnable_pct, total_trades, expectancy_r)."""
     wins, total = 0, 0
     r_outcomes = []
     for i in range(60, len(df) - 10, 5):
@@ -148,368 +132,357 @@ def quick_historical_edge(df, side="LONG"):
                     r_outcomes.append(-1.0)
     if total == 0:
         return 0.0, 0, -1.0
-    win_pct = round((wins / total) * 100, 1)
-    ev_r = round(float(np.mean(r_outcomes)), 2)
-    return win_pct, total, ev_r
+    return round((wins / total) * 100, 1), total, round(float(np.mean(r_outcomes)), 2)
 
 
-symbols = get_nifty500_symbols()
-results = []
-is_intraday_window = (now_ist.weekday() < 5) and (
-    (9, 45) <= (now_ist.hour, now_ist.minute) <= (15, 30)
-)
-cap_label = "Nifty 500"
+def run_scan():
+    symbols = get_nifty500_symbols()
+    if not symbols:
+        print("WARNING: Failed to fetch Nifty 500 symbol list. Preserving existing results.")
+        return
 
-for ticker, comp_name, sector in symbols:
-    sym = f"{ticker}.NS"
-    try:
-        df = yf.download(sym, period="1y", interval="1d", progress=False)
-        if df.empty or len(df) < 200:
-            continue
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
+    results = []
+    is_intraday_window = (now_ist.weekday() < 5) and (
+        (9, 45) <= (now_ist.hour, now_ist.minute) <= (15, 30)
+    )
+    cap_label = "Nifty 500"
 
-        df["SMA20"] = df["Close"].rolling(20).mean()
-        df["SMA50"] = df["Close"].rolling(50).mean()
-        df["SMA150"] = df["Close"].rolling(150).mean()
-        df["SMA200"] = df["Close"].rolling(200).mean()
-        df["Vol20"] = df["Volume"].rolling(20).mean()
-        df["Vol50"] = df["Volume"].rolling(50).mean()
-        df["ATR14"] = (df["High"] - df["Low"]).rolling(14).mean()
+    for ticker, comp_name, sector in symbols:
+        sym = f"{ticker}.NS"
+        try:
+            df = yf.download(sym, period="1y", interval="1d", progress=False)
+            if df.empty or len(df) < 200:
+                continue
+            if isinstance(df.columns, pd.MultiIndex):
+                df.columns = df.columns.get_level_values(0)
 
-        curr, prev = df.iloc[-1], df.iloc[-2]
-        close = round(float(curr["Close"]), 2)
+            df["SMA20"] = df["Close"].rolling(20).mean()
+            df["SMA50"] = df["Close"].rolling(50).mean()
+            df["SMA150"] = df["Close"].rolling(150).mean()
+            df["SMA200"] = df["Close"].rolling(200).mean()
+            df["Vol20"] = df["Volume"].rolling(20).mean()
+            df["Vol50"] = df["Volume"].rolling(50).mean()
+            df["ATR14"] = (df["High"] - df["Low"]).rolling(14).mean()
 
-        if close <= MIN_PRICE or curr["Vol20"] < 200000:
-            continue
+            curr, prev = df.iloc[-1], df.iloc[-2]
+            close = round(float(curr["Close"]), 2)
+            if close <= MIN_PRICE or curr["Vol20"] < 200000:
+                continue
 
-        high_52w = float(df["High"].max())
-        low_52w = float(df["Low"].min())
-        atr_pct = round(float((curr["ATR14"] / close) * 100), 2)
-        pocket_pivot = has_pocket_pivot(df)
+            high_52w = float(df["High"].max())
+            low_52w = float(df["Low"].min())
+            atr_pct = round(float((curr["ATR14"] / close) * 100), 2)
+            pocket_pivot = has_pocket_pivot(df)
 
-        recent = df.tail(70).reset_index()
-        candles_daily = [
-            {
-                "date": str(r["Date"])[:10],
-                "open": round(float(r["Open"]), 2),
-                "high": round(float(r["High"]), 2),
-                "low": round(float(r["Low"]), 2),
-                "close": round(float(r["Close"]), 2),
-                "volume": int(r["Volume"]),
-            }
-            for _, r in recent.iterrows()
-        ]
+            recent = df.tail(70).reset_index()
+            candles_daily = [
+                {
+                    "date": str(r["Date"])[:10],
+                    "open": round(float(r["Open"]), 2),
+                    "high": round(float(r["High"]), 2),
+                    "low": round(float(r["Low"]), 2),
+                    "close": round(float(r["Close"]), 2),
+                    "volume": int(r["Volume"]),
+                }
+                for _, r in recent.iterrows()
+            ]
 
-        is_stage2_up = (
-            curr["Close"] > curr["SMA50"] > curr["SMA150"] > curr["SMA200"]
-            and curr["SMA200"] > df["SMA200"].iloc[-22]
-        )
-        is_stage4_down = (
-            curr["Close"] < curr["SMA20"] < curr["SMA50"]
-            and (curr["SMA50"] < curr["SMA200"] or curr["Close"] < curr["SMA200"])
-        )
+            is_stage2_up = (
+                curr["Close"] > curr["SMA50"] > curr["SMA150"] > curr["SMA200"]
+                and curr["SMA200"] > df["SMA200"].iloc[-22]
+            )
+            is_stage4_down = (
+                curr["Close"] < curr["SMA20"] < curr["SMA50"]
+                and (curr["SMA50"] < curr["SMA200"] or curr["Close"] < curr["SMA200"])
+            )
 
-        # ==========================================================
-        # 1. SWING / POSITIONAL VCP (LONG)
-        # ==========================================================
-        pos_cfg = strat_cfg["POSITIONAL_LONG"]
-        if is_stage2_up:
-            long_win_pct, long_trades, long_ev = quick_historical_edge(df, side="LONG")
-            if long_trades >= MIN_BACKTEST_TRADES and long_win_pct >= pos_cfg["minWinPct"]:
-                h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=4)[0]
-                l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=4)[0]
-                contractions = []
-                for hi in h_idx:
-                    next_lows = [li for li in l_idx if li > hi]
-                    if next_lows:
-                        sh = float(recent["High"].iloc[hi])
-                        sl = float(recent["Low"].iloc[next_lows[0]])
-                        depth = round(((sh - sl) / sh) * 100, 1)
-                        if depth >= 2.0:
-                            contractions.append({"high": sh, "low": sl, "depth": depth})
+            # 1. POSITIONAL VCP (LONG)
+            pos_cfg = strat_cfg["POSITIONAL_LONG"]
+            if is_stage2_up:
+                long_win_pct, long_trades, long_ev = quick_historical_edge(df, side="LONG")
+                if long_trades >= MIN_BACKTEST_TRADES and long_win_pct >= pos_cfg["minWinPct"]:
+                    h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=4)[0]
+                    l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=4)[0]
+                    contractions = []
+                    for hi in h_idx:
+                        next_lows = [li for li in l_idx if li > hi]
+                        if next_lows:
+                            sh = float(recent["High"].iloc[hi])
+                            sl = float(recent["Low"].iloc[next_lows[0]])
+                            depth = round(((sh - sl) / sh) * 100, 1)
+                            if depth >= 2.0:
+                                contractions.append({"high": sh, "low": sl, "depth": depth})
 
-                if len(contractions) >= 2:
-                    final_depth = contractions[-1]["depth"]
-                    vol_dry_ratio = round(float(df["Volume"].tail(10).mean() / curr["Vol50"]), 2)
-                    if contractions[-2]["depth"] > final_depth and final_depth <= 8.0 and vol_dry_ratio < 1.0:
-                        pivot = round(contractions[-1]["high"], 2)
-                        sl_swing = round(contractions[-1]["low"], 2)
-                        vol_ratio = round(float(curr["Volume"] / curr["Vol20"]), 2)
-                        dist_pivot = round(((pivot - close) / pivot) * 100, 2)
+                    if len(contractions) >= 2:
+                        final_depth = contractions[-1]["depth"]
+                        vol_dry_ratio = round(float(df["Volume"].tail(10).mean() / curr["Vol50"]), 2)
+                        if contractions[-2]["depth"] > final_depth and final_depth <= 9.0 and vol_dry_ratio < 1.05:
+                            pivot = round(contractions[-1]["high"], 2)
+                            sl_swing = round(contractions[-1]["low"], 2)
+                            vol_ratio = round(float(curr["Volume"] / curr["Vol20"]), 2)
+                            dist_pivot = round(((pivot - close) / pivot) * 100, 2)
 
-                        if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-2.0 <= dist_pivot <= 5.5):
-                            vcp_status = "BREAKOUT" if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) else "FORMING"
-                            pp_bonus = 6.0 if pocket_pivot else 0.0
-                            swing_score = round(
-                                min(
-                                    100,
-                                    max(0, (8.0 - final_depth) * 3.5)
-                                    + max(0, (5.5 - abs(dist_pivot)) * 4.5)
-                                    + (long_win_pct * 0.40)
-                                    + (long_ev * 12.0)
-                                    + pp_bonus,
-                                ),
-                                1,
-                            )
-                            if swing_score >= WATCHLIST_MIN_SCORE:
-                                results.append({
-                                    "ticker": ticker,
-                                    "name": f"{comp_name} ({cap_label}{' • PocketPivot' if pocket_pivot else ''})",
-                                    "sector": sector,
-                                    "capCategory": cap_label,
-                                    "tradeStyle": "POSITIONAL",
-                                    "side": "LONG",
-                                    "strategyLabel": "Stage 2 VCP",
-                                    "setupScore": swing_score,
-                                    "histWinRate": long_win_pct,
-                                    "backtestTrades": long_trades,
-                                    "expectancyR": long_ev,
-                                    "pocketPivot": pocket_pivot,
-                                    "atrPct": atr_pct,
-                                    "close": close,
-                                    "changePct": round(((close - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
-                                    "status": vcp_status,
-                                    "contractions": [c["depth"] for c in contractions[-3:]],
-                                    "pivot": pivot,
-                                    "stopLoss": sl_swing,
-                                    "distToPivot": dist_pivot,
-                                    "volRatio": vol_ratio,
-                                    "rsRating": int(min(99, 75 + swing_score * 0.24)),
-                                    "trendScore": 8,
-                                    "sma50": round(float(curr["SMA50"]), 2),
-                                    "sma150": round(float(curr["SMA150"]), 2),
-                                    "sma200": round(float(curr["SMA200"]), 2),
-                                    "high52w": high_52w,
-                                    "low52w": low_52w,
-                                    "candles": candles_daily,
-                                })
-
-        # ==========================================================
-        # 2. INTRADAY LONG & SHORT (30m ORB + VWAP + CVD + POC)
-        # ==========================================================
-        if curr["Vol20"] >= 500000 and atr_pct >= 1.8:
-            if is_intraday_window:
-                idf = yf.download(sym, period="2d", interval="5m", progress=False)
-                if not idf.empty:
-                    if isinstance(idf.columns, pd.MultiIndex):
-                        idf.columns = idf.columns.get_level_values(0)
-                    if idf.index.tz is None:
-                        idf.index = idf.index.tz_localize("UTC").tz_convert(IST)
-                    else:
-                        idf.index = idf.index.tz_convert(IST)
-
-                    tdf = idf[idf.index.strftime("%Y-%m-%d") == today_str]
-                    if len(tdf) >= 6:
-                        orb_slice = tdf.iloc[:6]
-                        orb_high = round(float(orb_slice["High"].max()), 2)
-                        orb_low = round(float(orb_slice["Low"].min()), 2)
-                        ltp_now = round(float(tdf["Close"].iloc[-1]), 2)
-                        if ltp_now <= MIN_PRICE:
-                            continue
-
-                        typical_p = (tdf["High"] + tdf["Low"] + tdf["Close"]) / 3.0
-                        vwap = round(float((typical_p * tdf["Volume"]).sum() / max(1, tdf["Volume"].sum())), 2)
-                        cvd, close_pos_pct, session_poc = compute_volume_footprint_5m(tdf)
-
-                        mins_elapsed = max(30, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15))
-                        day_frac = min(1.0, mins_elapsed / 375.0)
-                        rvol = round(float((tdf["Volume"].sum() / day_frac) / curr["Vol20"]), 2)
-                        orb_range_pct = ((orb_high - orb_low) / orb_high) * 100
-
-                        if orb_range_pct <= 6.0:
-                            # --- 2A. INTRADAY LONG ---
-                            il_cfg = strat_cfg["INTRADAY_LONG"]
-                            dist_high = round(((orb_high - ltp_now) / orb_high) * 100, 2)
-                            if (
-                                is_stage2_up
-                                and ltp_now >= vwap
-                                and -6.0 <= dist_high <= 4.0
-                            ):
-                                win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
-                                score_l = round(
-                                    min(100, (rvol * 20) + (win_l * 0.45) + (ev_l * 10) + max(0, (3.0 - abs(dist_high)) * 8)),
+                            if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-2.5 <= dist_pivot <= 6.0):
+                                vcp_status = "BREAKOUT" if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) else "FORMING"
+                                pp_bonus = 6.0 if pocket_pivot else 0.0
+                                swing_score = round(
+                                    min(
+                                        100,
+                                        max(0, (9.0 - final_depth) * 3.5)
+                                        + max(0, (6.0 - abs(dist_pivot)) * 4.5)
+                                        + (long_win_pct * 0.40)
+                                        + (long_ev * 12.0)
+                                        + pp_bonus,
+                                    ),
                                     1,
                                 )
-                                if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= WATCHLIST_MIN_SCORE:
-                                    status_l = (
-                                        "BREAKOUT"
-                                        if (ltp_now > orb_high and rvol >= il_cfg["minRvol"] and cvd > 0)
-                                        else "FORMING"
-                                    )
-                                    sl_l = round(max(orb_low, min(vwap, session_poc) * 0.995), 2)
+                                if swing_score >= WATCHLIST_MIN_SCORE:
                                     results.append({
                                         "ticker": ticker,
-                                        "name": f"{comp_name} (VWAP ₹{vwap} • POC ₹{session_poc})",
+                                        "name": f"{comp_name} ({cap_label}{' | PocketPivot' if pocket_pivot else ''})",
+                                        "sector": sector,
+                                        "capCategory": cap_label,
+                                        "tradeStyle": "POSITIONAL",
+                                        "side": "LONG",
+                                        "strategyLabel": "Stage 2 VCP",
+                                        "setupScore": swing_score,
+                                        "histWinRate": long_win_pct,
+                                        "backtestTrades": long_trades,
+                                        "expectancyR": long_ev,
+                                        "pocketPivot": pocket_pivot,
+                                        "atrPct": atr_pct,
+                                        "close": close,
+                                        "changePct": round(((close - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
+                                        "status": vcp_status,
+                                        "contractions": [c["depth"] for c in contractions[-3:]],
+                                        "pivot": pivot,
+                                        "stopLoss": sl_swing,
+                                        "distToPivot": dist_pivot,
+                                        "volRatio": vol_ratio,
+                                        "rsRating": int(min(99, 75 + swing_score * 0.24)),
+                                        "trendScore": 8,
+                                        "sma50": round(float(curr["SMA50"]), 2),
+                                        "sma150": round(float(curr["SMA150"]), 2),
+                                        "sma200": round(float(curr["SMA200"]), 2),
+                                        "high52w": high_52w,
+                                        "low52w": low_52w,
+                                        "candles": candles_daily,
+                                    })
+
+            # 2. INTRADAY & OFF-MARKET COIL WATCHLIST
+            if curr["Vol20"] >= 400000 and atr_pct >= 1.6:
+                if is_intraday_window:
+                    idf = yf.download(sym, period="2d", interval="5m", progress=False)
+                    if not idf.empty:
+                        if isinstance(idf.columns, pd.MultiIndex):
+                            idf.columns = idf.columns.get_level_values(0)
+                        idf.index = idf.index.tz_localize("UTC").tz_convert(IST) if idf.index.tz is None else idf.index.tz_convert(IST)
+                        tdf = idf[idf.index.strftime("%Y-%m-%d") == today_str]
+                        if len(tdf) >= 6:
+                            orb_slice = tdf.iloc[:6]
+                            orb_high = round(float(orb_slice["High"].max()), 2)
+                            orb_low = round(float(orb_slice["Low"].min()), 2)
+                            ltp_now = round(float(tdf["Close"].iloc[-1]), 2)
+                            if ltp_now <= MIN_PRICE:
+                                continue
+
+                            typical_p = (tdf["High"] + tdf["Low"] + tdf["Close"]) / 3.0
+                            vwap = round(float((typical_p * tdf["Volume"]).sum() / max(1, tdf["Volume"].sum())), 2)
+                            cvd, _, session_poc = compute_volume_footprint_5m(tdf)
+
+                            mins_elapsed = max(30, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15))
+                            day_frac = min(1.0, mins_elapsed / 375.0)
+                            rvol = round(float((tdf["Volume"].sum() / day_frac) / curr["Vol20"]), 2)
+                            orb_range_pct = ((orb_high - orb_low) / orb_high) * 100
+
+                            if orb_range_pct <= 5.0:
+                                il_cfg = strat_cfg["INTRADAY_LONG"]
+                                dist_high = round(((orb_high - ltp_now) / orb_high) * 100, 2)
+                                if is_stage2_up and ltp_now >= vwap and -6.0 <= dist_high <= 4.0:
+                                    win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
+                                    score_l = round(min(100, (rvol * 20) + (win_l * 0.45) + (ev_l * 10) + max(0, (4.0 - abs(dist_high)) * 6)), 1)
+                                    if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= WATCHLIST_MIN_SCORE:
+                                        status_l = "BREAKOUT" if (ltp_now > orb_high and rvol >= il_cfg["minRvol"] and cvd > 0) else "FORMING"
+                                        results.append({
+                                            "ticker": ticker,
+                                            "name": f"{comp_name} (VWAP Rs.{vwap} | POC Rs.{session_poc})",
+                                            "sector": sector,
+                                            "capCategory": cap_label,
+                                            "tradeStyle": "INTRADAY",
+                                            "side": "LONG",
+                                            "strategyLabel": "LONG: ORB + VWAP + CVD",
+                                            "setupScore": score_l,
+                                            "histWinRate": win_l,
+                                            "backtestTrades": trades_l,
+                                            "expectancyR": ev_l,
+                                            "sessionPoc": session_poc,
+                                            "cvd": cvd,
+                                            "atrPct": atr_pct,
+                                            "close": ltp_now,
+                                            "changePct": round(((ltp_now - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
+                                            "status": status_l,
+                                            "contractions": [round(orb_range_pct, 1)],
+                                            "pivot": orb_high,
+                                            "stopLoss": round(max(orb_low, min(vwap, session_poc) * 0.995), 2),
+                                            "distToPivot": dist_high,
+                                            "volRatio": rvol,
+                                            "rsRating": int(min(99, 75 + score_l * 0.24)),
+                                            "trendScore": 8,
+                                            "sma50": vwap,
+                                            "sma150": round(float(curr["SMA150"]), 2),
+                                            "sma200": round(float(curr["SMA200"]), 2),
+                                            "high52w": high_52w,
+                                            "low52w": low_52w,
+                                            "candles": candles_daily,
+                                        })
+
+                                is_cfg = strat_cfg["INTRADAY_SHORT"]
+                                dist_low = round(((ltp_now - orb_low) / orb_low) * 100, 2)
+                                if is_stage4_down and ltp_now <= vwap and -6.0 <= dist_low <= 4.0:
+                                    win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
+                                    score_s = round(min(100, (rvol * 20) + (win_s * 0.45) + (ev_s * 10) + max(0, (4.0 - abs(dist_low)) * 6)), 1)
+                                    if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= WATCHLIST_MIN_SCORE:
+                                        status_s = "BREAKOUT" if (ltp_now < orb_low and rvol >= is_cfg["minRvol"] and cvd < 0) else "FORMING"
+                                        results.append({
+                                            "ticker": ticker,
+                                            "name": f"{comp_name} (VWAP Rs.{vwap} | POC Rs.{session_poc})",
+                                            "sector": sector,
+                                            "capCategory": cap_label,
+                                            "tradeStyle": "INTRADAY",
+                                            "side": "SHORT",
+                                            "strategyLabel": "SHORT: ORB + VWAP + CVD",
+                                            "setupScore": score_s,
+                                            "histWinRate": win_s,
+                                            "backtestTrades": trades_s,
+                                            "expectancyR": ev_s,
+                                            "sessionPoc": session_poc,
+                                            "cvd": cvd,
+                                            "atrPct": atr_pct,
+                                            "close": ltp_now,
+                                            "changePct": round(((ltp_now - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
+                                            "status": status_s,
+                                            "contractions": [round(orb_range_pct, 1)],
+                                            "pivot": orb_low,
+                                            "stopLoss": round(min(orb_high, max(vwap, session_poc) * 1.005), 2),
+                                            "distToPivot": dist_low,
+                                            "volRatio": rvol,
+                                            "rsRating": int(min(99, 75 + score_s * 0.24)),
+                                            "trendScore": 3,
+                                            "sma50": vwap,
+                                            "sma150": round(float(curr["SMA150"]), 2),
+                                            "sma200": round(float(curr["SMA200"]), 2),
+                                            "high52w": high_52w,
+                                            "low52w": low_52w,
+                                            "candles": candles_daily,
+                                        })
+                else:
+                    # Off-market Tight-Range Coil Watchlist (Long & Short)
+                    prev_range_pct = ((float(curr["High"]) - float(curr["Low"])) / close) * 100
+                    if prev_range_pct <= atr_pct * 1.1:
+                        il_cfg = strat_cfg["INTRADAY_LONG"]
+                        is_cfg = strat_cfg["INTRADAY_SHORT"]
+                        if is_stage2_up:
+                            high_20d = round(float(df["High"].tail(20).max()), 2)
+                            dist_20d = round(((high_20d - close) / high_20d) * 100, 2)
+                            if 0 <= dist_20d <= 6.0:
+                                win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
+                                score_l = round(min(100, (atr_pct * 8) + (win_l * 0.5) + (ev_l * 10) + max(0, (6.0 - dist_20d) * 5)), 1)
+                                if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= 50.0:
+                                    results.append({
+                                        "ticker": ticker,
+                                        "name": f"{comp_name} ({cap_label})",
                                         "sector": sector,
                                         "capCategory": cap_label,
                                         "tradeStyle": "INTRADAY",
                                         "side": "LONG",
-                                        "strategyLabel": "LONG: ORB + VWAP + CVD",
+                                        "strategyLabel": "LONG: Inside Coil",
                                         "setupScore": score_l,
                                         "histWinRate": win_l,
                                         "backtestTrades": trades_l,
                                         "expectancyR": ev_l,
-                                        "sessionPoc": session_poc,
-                                        "cvd": cvd,
                                         "atrPct": atr_pct,
-                                        "close": ltp_now,
-                                        "changePct": round(((ltp_now - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
-                                        "status": status_l,
-                                        "contractions": [round(orb_range_pct, 1)],
-                                        "pivot": orb_high,
-                                        "stopLoss": sl_l,
-                                        "distToPivot": dist_high,
-                                        "volRatio": rvol,
+                                        "close": close,
+                                        "changePct": round(((close - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
+                                        "status": "FORMING",
+                                        "contractions": [round(prev_range_pct, 1)],
+                                        "pivot": round(float(curr["High"]), 2),
+                                        "stopLoss": round(float(curr["Low"]), 2),
+                                        "distToPivot": round(((float(curr["High"]) - close) / float(curr["High"])) * 100, 2),
+                                        "volRatio": round(float(curr["Volume"] / curr["Vol20"]), 2),
                                         "rsRating": int(min(99, 75 + score_l * 0.24)),
                                         "trendScore": 8,
-                                        "sma50": vwap,
+                                        "sma50": round(float(curr["SMA50"]), 2),
                                         "sma150": round(float(curr["SMA150"]), 2),
                                         "sma200": round(float(curr["SMA200"]), 2),
                                         "high52w": high_52w,
                                         "low52w": low_52w,
                                         "candles": candles_daily,
                                     })
-
-                            # --- 2B. INTRADAY SHORT ---
-                            is_cfg = strat_cfg["INTRADAY_SHORT"]
-                            dist_low = round(((ltp_now - orb_low) / orb_low) * 100, 2)
-                            if (
-                                is_stage4_down
-                                and ltp_now <= vwap
-                                and -6.0 <= dist_low <= 4.0
-                            ):
+                        elif is_stage4_down:
+                            low_20d = round(float(df["Low"].tail(20).min()), 2)
+                            dist_20d = round(((close - low_20d) / low_20d) * 100, 2)
+                            if 0 <= dist_20d <= 6.0:
                                 win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
-                                score_s = round(
-                                    min(100, (rvol * 20) + (win_s * 0.45) + (ev_s * 10) + max(0, (3.0 - abs(dist_low)) * 8)),
-                                    1,
-                                )
-                                if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= WATCHLIST_MIN_SCORE:
-                                    status_s = (
-                                        "BREAKOUT"
-                                        if (ltp_now < orb_low and rvol >= is_cfg["minRvol"] and cvd < 0)
-                                        else "FORMING"
-                                    )
-                                    sl_s = round(min(orb_high, max(vwap, session_poc) * 1.005), 2)
+                                score_s = round(min(100, (atr_pct * 8) + (win_s * 0.5) + (ev_s * 10) + max(0, (6.0 - dist_20d) * 5)), 1)
+                                if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= 50.0:
                                     results.append({
                                         "ticker": ticker,
-                                        "name": f"{comp_name} (VWAP ₹{vwap} • POC ₹{session_poc})",
+                                        "name": f"{comp_name} ({cap_label})",
                                         "sector": sector,
                                         "capCategory": cap_label,
                                         "tradeStyle": "INTRADAY",
                                         "side": "SHORT",
-                                        "strategyLabel": "SHORT: ORB + VWAP + CVD",
+                                        "strategyLabel": "SHORT: Inside Breakdown",
                                         "setupScore": score_s,
                                         "histWinRate": win_s,
                                         "backtestTrades": trades_s,
                                         "expectancyR": ev_s,
-                                        "sessionPoc": session_poc,
-                                        "cvd": cvd,
                                         "atrPct": atr_pct,
-                                        "close": ltp_now,
-                                        "changePct": round(((ltp_now - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
-                                        "status": status_s,
-                                        "contractions": [round(orb_range_pct, 1)],
-                                        "pivot": orb_low,
-                                        "stopLoss": sl_s,
-                                        "distToPivot": dist_low,
-                                        "volRatio": rvol,
+                                        "close": close,
+                                        "changePct": round(((close - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
+                                        "status": "FORMING",
+                                        "contractions": [round(prev_range_pct, 1)],
+                                        "pivot": round(float(curr["Low"]), 2),
+                                        "stopLoss": round(float(curr["High"]), 2),
+                                        "distToPivot": round(((close - float(curr["Low"])) / float(curr["Low"])) * 100, 2),
+                                        "volRatio": round(float(curr["Volume"] / curr["Vol20"]), 2),
                                         "rsRating": int(min(99, 75 + score_s * 0.24)),
                                         "trendScore": 3,
-                                        "sma50": vwap,
+                                        "sma50": round(float(curr["SMA50"]), 2),
                                         "sma150": round(float(curr["SMA150"]), 2),
                                         "sma200": round(float(curr["SMA200"]), 2),
                                         "high52w": high_52w,
                                         "low52w": low_52w,
                                         "candles": candles_daily,
                                     })
-            else:
-                # Off-market Inside-Day Coil Watchlist (Long & Short)
-                prev_range_pct = ((float(curr["High"]) - float(curr["Low"])) / close) * 100
-                if prev_range_pct <= atr_pct * 0.85:
-                    il_cfg = strat_cfg["INTRADAY_LONG"]
-                    is_cfg = strat_cfg["INTRADAY_SHORT"]
-                    if is_stage2_up:
-                        high_20d = round(float(df["High"].tail(20).max()), 2)
-                        dist_20d = round(((high_20d - close) / high_20d) * 100, 2)
-                        if 0 <= dist_20d <= 3.0:
-                            win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
-                            score_l = round(min(100, (atr_pct * 8) + (win_l * 0.5) + (ev_l * 10) + (3.0 - dist_20d) * 8), 1)
-                            if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= WATCHLIST_MIN_SCORE:
-                                results.append({
-                                    "ticker": ticker,
-                                    "name": f"{comp_name} ({cap_label})",
-                                    "sector": sector,
-                                    "capCategory": cap_label,
-                                    "tradeStyle": "INTRADAY",
-                                    "side": "LONG",
-                                    "strategyLabel": "LONG: Inside Coil",
-                                    "setupScore": score_l,
-                                    "histWinRate": win_l,
-                                    "backtestTrades": trades_l,
-                                    "expectancyR": ev_l,
-                                    "atrPct": atr_pct,
-                                    "close": close,
-                                    "changePct": round(((close - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
-                                    "status": "FORMING",
-                                    "contractions": [round(prev_range_pct, 1)],
-                                    "pivot": round(float(curr["High"]), 2),
-                                    "stopLoss": round(float(curr["Low"]), 2),
-                                    "distToPivot": round(((float(curr["High"]) - close) / float(curr["High"])) * 100, 2),
-                                    "volRatio": round(float(curr["Volume"] / curr["Vol20"]), 2),
-                                    "rsRating": int(min(99, 75 + score_l * 0.24)),
-                                    "trendScore": 8,
-                                    "sma50": round(float(curr["SMA50"]), 2),
-                                    "sma150": round(float(curr["SMA150"]), 2),
-                                    "sma200": round(float(curr["SMA200"]), 2),
-                                    "high52w": high_52w,
-                                    "low52w": low_52w,
-                                    "candles": candles_daily,
-                                })
-                    elif is_stage4_down:
-                        low_20d = round(float(df["Low"].tail(20).min()), 2)
-                        dist_20d = round(((close - low_20d) / low_20d) * 100, 2)
-                        if 0 <= dist_20d <= 3.0:
-                            win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
-                            score_s = round(min(100, (atr_pct * 8) + (win_s * 0.5) + (ev_s * 10) + (3.0 - dist_20d) * 8), 1)
-                            if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= WATCHLIST_MIN_SCORE:
-                                results.append({
-                                    "ticker": ticker,
-                                    "name": f"{comp_name} ({cap_label})",
-                                    "sector": sector,
-                                    "capCategory": cap_label,
-                                    "tradeStyle": "INTRADAY",
-                                    "side": "SHORT",
-                                    "strategyLabel": "SHORT: Inside Breakdown",
-                                    "setupScore": score_s,
-                                    "histWinRate": win_s,
-                                    "backtestTrades": trades_s,
-                                    "expectancyR": ev_s,
-                                    "atrPct": atr_pct,
-                                    "close": close,
-                                    "changePct": round(((close - float(prev["Close"])) / float(prev["Close"])) * 100, 2),
-                                    "status": "FORMING",
-                                    "contractions": [round(prev_range_pct, 1)],
-                                    "pivot": round(float(curr["Low"]), 2),
-                                    "stopLoss": round(float(curr["High"]), 2),
-                                    "distToPivot": round(((close - float(curr["Low"])) / float(curr["Low"])) * 100, 2),
-                                    "volRatio": round(float(curr["Volume"] / curr["Vol20"]), 2),
-                                    "rsRating": int(min(99, 75 + score_s * 0.24)),
-                                    "trendScore": 3,
-                                    "sma50": round(float(curr["SMA50"]), 2),
-                                    "sma150": round(float(curr["SMA150"]), 2),
-                                    "sma200": round(float(curr["SMA200"]), 2),
-                                    "high52w": high_52w,
-                                    "low52w": low_52w,
-                                    "candles": candles_daily,
-                                })
-    except Exception:
-        continue
+        except Exception:
+            continue
 
-print(f"Scan complete: {len(results)} institutional-grade setups found.")
-results.sort(
-    key=lambda x: (x["status"] == "BREAKOUT", x.get("expectancyR", 0), x["setupScore"]),
-    reverse=True,
-)
-with open("vcp_results.json", "w") as f:
-    json.dump({"updatedAt": now_ist.strftime("%Y-%m-%d %H:%M IST"), "data": results}, f)
+    print(f"Scan complete: {len(results)} institutional-grade setups found.")
+    results.sort(
+        key=lambda x: (x["status"] == "BREAKOUT", x.get("expectancyR", 0), x["setupScore"]),
+        reverse=True,
+    )
+
+    # Guard: During intraday hours, never overwrite a populated same-day watchlist with 0 items
+    existing_same_day = False
+    if os.path.exists(RESULTS_FILE):
+        try:
+            old_payload = json.load(open(RESULTS_FILE))
+            if old_payload.get("updatedAt", "").startswith(today_str) and len(old_payload.get("data", [])) > 0:
+                existing_same_day = True
+        except Exception:
+            pass
+
+    if len(results) > 0 or not (is_intraday_window and existing_same_day):
+        payload = {"updatedAt": now_ist.strftime("%Y-%m-%d %H:%M IST"), "data": results}
+        json.dumps(payload)  # Validate JSON serialization before writing
+        with open(RESULTS_FILE, "w") as f:
+            json.dump(payload, f)
+        print(f"Wrote {len(results)} setups to {RESULTS_FILE}.")
+    else:
+        print("Midday scan returned 0 new setups; preserved existing same-day watchlist.")
+
+
+if __name__ == "__main__":
+    run_scan()
