@@ -21,6 +21,8 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python daily_optimizer.py
+      - name: Run Pipeline Self-Tests 
+        run: python test_pipeline.py
       - name: Run Nifty 500 Dual-Horizon Scan
         run: python scan_nifty500.py
       - name: Commit Updated Setups & Learned State
