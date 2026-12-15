@@ -24,7 +24,6 @@ DEFAULT_STATE = {
 state = json.load(open(STATE_FILE)) if os.path.exists(STATE_FILE) else DEFAULT_STATE
 journal = json.load(open(JOURNAL_FILE)) if os.path.exists(JOURNAL_FILE) else []
 
-# Ensure state file exists even on initial morning runs
 if not os.path.exists(STATE_FILE):
     with open(STATE_FILE, "w") as f:
         json.dump(state, f, indent=2)
@@ -51,10 +50,7 @@ for entry in journal:
         continue
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
-    if df.index.tz is None:
-        df.index = df.index.tz_localize("UTC").tz_convert(IST)
-    else:
-        df.index = df.index.tz_convert(IST)
+    df.index = df.index.tz_localize("UTC").tz_convert(IST) if df.index.tz is None else df.index.tz_convert(IST)
 
     post_df = df[df.index.strftime("%Y-%m-%d %H:%M") >= entry["timestamp"][:16]]
     if post_df.empty:
@@ -104,22 +100,23 @@ for entry in journal:
             s["rollingEV"] = round((0.75 * s["rollingEV"]) + (0.25 * outcome_r), 3)
 
 tuning_notes = []
-for strat_key, s in state["strategies"].items():
-    if s["trades"] < 3:
-        continue
-    ev = s["rollingEV"]
-    win_rate = (s["wins"] / s["trades"]) * 100
+if graded_today:
+    for strat_key, s in state["strategies"].items():
+        if s["trades"] < 3:
+            continue
+        ev = s["rollingEV"]
+        win_rate = (s["wins"] / s["trades"]) * 100
 
-    if ev < -0.15:
-        s["minScore"] = min(85.0, round(s["minScore"] + 2.0, 1))
-        s["minRvol"] = min(1.80, round(s["minRvol"] + 0.10, 2))
-        s["weight"] = max(0.4, round(s["weight"] - 0.15, 2))
-        tuning_notes.append(f"{strat_key}: Tightened (EV {ev:+.2f}R, Win {win_rate:.0f}%) -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
-    elif ev > 0.45:
-        s["minScore"] = max(68.0, round(s["minScore"] - 1.0, 1))
-        s["minRvol"] = max(1.10, round(s["minRvol"] - 0.05, 2))
-        s["weight"] = min(1.5, round(s["weight"] + 0.10, 2))
-        tuning_notes.append(f"{strat_key}: Expanded (EV {ev:+.2f}R, Win {win_rate:.0f}%) -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
+        if ev < -0.15:
+            s["minScore"] = min(85.0, round(s["minScore"] + 2.0, 1))
+            s["minRvol"] = min(1.80, round(s["minRvol"] + 0.10, 2))
+            s["weight"] = max(0.4, round(s["weight"] - 0.15, 2))
+            tuning_notes.append(f"{strat_key}: Tightened (EV {ev:+.2f}R, Win {win_rate:.0f}%) -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
+        elif ev > 0.45:
+            s["minScore"] = max(68.0, round(s["minScore"] - 1.0, 1))
+            s["minRvol"] = max(1.10, round(s["minRvol"] - 0.05, 2))
+            s["weight"] = min(1.5, round(s["weight"] + 0.10, 2))
+            tuning_notes.append(f"{strat_key}: Expanded (EV {ev:+.2f}R, Win {win_rate:.0f}%) -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
 
 state["lastUpdated"] = today_str
 net_r = round(sum(x["outcomeR"] for x in graded_today), 2)
@@ -136,7 +133,7 @@ print(f"EOD Optimizer complete: Graded={len(graded_today)}, NetR={net_r:+.2f}R")
 
 if TOPIC:
     details = "\n".join([f"- {x['ticker']} ({x['side']}): {x['status']} ({x['outcomeR']:+.2f}R)" for x in graded_today])
-    notes = "\n".join(tuning_notes) if tuning_notes else "Parameters held steady (calibrating sample size)."
+    notes = "\n".join(tuning_notes) if tuning_notes else "Parameters held steady."
     summary_body = f"Graded {len(graded_today)} trades | Net: {net_r:+.2f}R\n{details}\n{notes}".strip()
     r = requests.post(
         f"https://ntfy.sh/{TOPIC}",
