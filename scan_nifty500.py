@@ -196,13 +196,20 @@ def run_scan():
                 and (curr["SMA50"] < curr["SMA200"] or curr["Close"] < curr["SMA200"])
             )
 
-            # 1. POSITIONAL VCP (LONG)
+            # ==========================================================
+            # 1. POSITIONAL / SWING VCP (LONG)
+            # ==========================================================
             pos_cfg = strat_cfg["POSITIONAL_LONG"]
-            if is_stage2_up:
+            is_swing_uptrend = (
+                curr["Close"] >= curr["SMA50"] * 0.97
+                and curr["SMA50"] > curr["SMA150"] > curr["SMA200"]
+                and curr["SMA200"] > df["SMA200"].iloc[-22]
+            )
+            if is_swing_uptrend:
                 long_win_pct, long_trades, long_ev = quick_historical_edge(df, side="LONG")
-                if long_trades >= MIN_BACKTEST_TRADES and long_win_pct >= pos_cfg["minWinPct"]:
-                    h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=4)[0]
-                    l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=4)[0]
+                if long_trades >= 1 and long_win_pct >= 45.0:
+                    h_idx = argrelextrema(recent["High"].values, np.greater_equal, order=3)[0]
+                    l_idx = argrelextrema(recent["Low"].values, np.less_equal, order=3)[0]
                     contractions = []
                     for hi in h_idx:
                         next_lows = [li for li in l_idx if li > hi]
@@ -210,33 +217,33 @@ def run_scan():
                             sh = float(recent["High"].iloc[hi])
                             sl = float(recent["Low"].iloc[next_lows[0]])
                             depth = round(((sh - sl) / sh) * 100, 1)
-                            if depth >= 2.0:
+                            if depth >= 1.5:
                                 contractions.append({"high": sh, "low": sl, "depth": depth})
 
                     if len(contractions) >= 2:
                         final_depth = contractions[-1]["depth"]
                         vol_dry_ratio = round(float(df["Volume"].tail(10).mean() / curr["Vol50"]), 2)
-                        if contractions[-2]["depth"] > final_depth and final_depth <= 9.0 and vol_dry_ratio < 1.05:
+                        if contractions[-2]["depth"] >= final_depth * 0.85 and final_depth <= 12.0 and vol_dry_ratio <= 1.25:
                             pivot = round(contractions[-1]["high"], 2)
                             sl_swing = round(contractions[-1]["low"], 2)
                             vol_ratio = round(float(curr["Volume"] / curr["Vol20"]), 2)
                             dist_pivot = round(((pivot - close) / pivot) * 100, 2)
 
-                            if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-2.5 <= dist_pivot <= 6.0):
+                            if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) or (-3.0 <= dist_pivot <= 7.5):
                                 vcp_status = "BREAKOUT" if (close > pivot and vol_ratio >= pos_cfg["minRvol"]) else "FORMING"
                                 pp_bonus = 6.0 if pocket_pivot else 0.0
                                 swing_score = round(
                                     min(
                                         100,
-                                        max(0, (9.0 - final_depth) * 3.5)
-                                        + max(0, (6.0 - abs(dist_pivot)) * 4.5)
+                                        max(0, (12.0 - final_depth) * 2.8)
+                                        + max(0, (7.5 - abs(dist_pivot)) * 3.8)
                                         + (long_win_pct * 0.40)
-                                        + (long_ev * 12.0)
+                                        + (max(0, long_ev) * 10.0)
                                         + pp_bonus,
                                     ),
                                     1,
                                 )
-                                if swing_score >= WATCHLIST_MIN_SCORE:
+                                if swing_score >= 48.0:
                                     results.append({
                                         "ticker": ticker,
                                         "name": f"{comp_name} ({cap_label}{' | PocketPivot' if pocket_pivot else ''})",
@@ -269,7 +276,9 @@ def run_scan():
                                         "candles": candles_daily,
                                     })
 
+            # ==========================================================
             # 2. INTRADAY & OFF-MARKET COIL WATCHLIST
+            # ==========================================================
             if curr["Vol20"] >= 400000 and atr_pct >= 1.6:
                 if is_intraday_window:
                     idf = yf.download(sym, period="2d", interval="5m", progress=False)
@@ -476,7 +485,7 @@ def run_scan():
 
     if len(results) > 0 or not (is_intraday_window and existing_same_day):
         payload = {"updatedAt": now_ist.strftime("%Y-%m-%d %H:%M IST"), "data": results}
-        json.dumps(payload)  # Validate JSON serialization before writing
+        json.dumps(payload)
         with open(RESULTS_FILE, "w") as f:
             json.dump(payload, f)
         print(f"Wrote {len(results)} setups to {RESULTS_FILE}.")
