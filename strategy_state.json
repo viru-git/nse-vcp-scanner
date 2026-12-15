@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-14",
+  "lastUpdated": "2026-12-15",
   "strategies": {
     "INTRADAY_LONG": {
       "minScore": 72.0,
@@ -11,10 +11,10 @@
       "wins": 0
     },
     "INTRADAY_SHORT": {
-      "minScore": 71.0,
-      "minRvol": 1.2,
+      "minScore": 70.0,
+      "minRvol": 1.15,
       "minWinPct": 50.0,
-      "weight": 1.1,
+      "weight": 1.2,
       "rollingEV": 0.517,
       "trades": 4,
       "wins": 4
