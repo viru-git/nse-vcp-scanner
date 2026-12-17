@@ -40,7 +40,9 @@
     "score": 100.0,
     "rvol": 3.37,
     "winnablePct": 50.0,
-    "graded": false
+    "graded": true,
+    "status": "TARGET_2R",
+    "outcomeR": 2.0
   },
   {
     "timestamp": "2026-12-17 12:01:29",
