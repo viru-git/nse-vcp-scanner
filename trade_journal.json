@@ -41,5 +41,18 @@
     "rvol": 3.37,
     "winnablePct": 50.0,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-17 12:01:29",
+    "ticker": "BHEL",
+    "tradeStyle": "POSITIONAL",
+    "side": "LONG",
+    "triggerPrice": 452.4,
+    "stopLoss": 430.65,
+    "target2R": 495.9,
+    "score": 76.9,
+    "rvol": 1.71,
+    "winnablePct": 66.7,
+    "graded": false
   }
 ]
