@@ -28,5 +28,18 @@
     "graded": true,
     "status": "EOD_EXIT",
     "outcomeR": 0.85
+  },
+  {
+    "timestamp": "2026-12-17 11:01:42",
+    "ticker": "ATHERENERG",
+    "tradeStyle": "INTRADAY",
+    "side": "LONG",
+    "triggerPrice": 2097.0,
+    "stopLoss": 2074.77,
+    "target2R": 2141.46,
+    "score": 100.0,
+    "rvol": 3.37,
+    "winnablePct": 50.0,
+    "graded": false
   }
 ]
