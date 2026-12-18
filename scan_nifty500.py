@@ -14,10 +14,11 @@ RESULTS_FILE = "vcp_results.json"
 
 DEFAULT_STATE = {
     "lastUpdated": today_str,
+    "lastReviewDate": "",
     "strategies": {
-        "INTRADAY_LONG": {"minScore": 72.0, "minRvol": 1.25, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
-        "INTRADAY_SHORT": {"minScore": 72.0, "minRvol": 1.25, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
-        "POSITIONAL_LONG": {"minScore": 72.0, "minRvol": 1.35, "minWinPct": 52.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
+        "INTRADAY_LONG": {"minScore": 70.0, "minRvol": 1.20, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
+        "INTRADAY_SHORT": {"minScore": 70.0, "minRvol": 1.20, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
+        "POSITIONAL_LONG": {"minScore": 65.0, "minRvol": 1.25, "minWinPct": 45.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
     },
     "dailyHistory": []
 }
@@ -27,11 +28,21 @@ strat_cfg = state.get("strategies", DEFAULT_STATE["strategies"])
 
 MIN_PRICE = 100.0
 MIN_BACKTEST_TRADES = 2
-WATCHLIST_MIN_SCORE = 55.0
+WATCHLIST_MIN_SCORE = 50.0
 
 
 def to_ascii(text):
     return str(text).encode("ascii", "ignore").decode("ascii").strip()
+
+
+def load_existing_watchlist():
+    if os.path.exists(RESULTS_FILE):
+        try:
+            payload = json.load(open(RESULTS_FILE))
+            return payload.get("updatedAt", ""), payload.get("data", [])
+        except Exception:
+            pass
+    return "", []
 
 
 def get_nifty500_symbols():
@@ -136,12 +147,13 @@ def quick_historical_edge(df, side="LONG"):
 
 
 def run_scan():
+    old_updated, old_data = load_existing_watchlist()
     symbols = get_nifty500_symbols()
     if not symbols:
-        print("WARNING: Failed to fetch Nifty 500 symbol list. Preserving existing results.")
+        print("WARNING: Failed to fetch Nifty 500 symbols. Keeping existing watchlist.")
         return
 
-    results = []
+    new_results = []
     is_intraday_window = (now_ist.weekday() < 5) and (
         (9, 45) <= (now_ist.hour, now_ist.minute) <= (15, 30)
     )
@@ -196,9 +208,7 @@ def run_scan():
                 and (curr["SMA50"] < curr["SMA200"] or curr["Close"] < curr["SMA200"])
             )
 
-            # ==========================================================
             # 1. POSITIONAL / SWING VCP (LONG)
-            # ==========================================================
             pos_cfg = strat_cfg["POSITIONAL_LONG"]
             is_swing_uptrend = (
                 curr["Close"] >= curr["SMA50"] * 0.96
@@ -220,7 +230,6 @@ def run_scan():
                             if depth >= 1.5:
                                 contractions.append({"high": sh, "low": sl, "depth": depth})
 
-                    # Fallback: 10-day tight handle consolidation near highs
                     if len(contractions) < 2:
                         h10 = float(df["High"].tail(12).max())
                         l10 = float(df["Low"].tail(10).min())
@@ -252,7 +261,7 @@ def run_scan():
                                     1,
                                 )
                                 if swing_score >= 48.0:
-                                    results.append({
+                                    new_results.append({
                                         "ticker": ticker,
                                         "name": f"{comp_name} ({cap_label}{' | PocketPivot' if pocket_pivot else ''})",
                                         "sector": sector,
@@ -284,9 +293,7 @@ def run_scan():
                                         "candles": candles_daily,
                                     })
 
-            # ==========================================================
             # 2. INTRADAY & OFF-MARKET COIL WATCHLIST
-            # ==========================================================
             if curr["Vol20"] >= 400000 and atr_pct >= 1.6:
                 if is_intraday_window:
                     idf = yf.download(sym, period="2d", interval="5m", progress=False)
@@ -312,15 +319,15 @@ def run_scan():
                             rvol = round(float((tdf["Volume"].sum() / day_frac) / curr["Vol20"]), 2)
                             orb_range_pct = ((orb_high - orb_low) / orb_high) * 100
 
-                            if orb_range_pct <= 5.0:
+                            if orb_range_pct <= 5.5:
                                 il_cfg = strat_cfg["INTRADAY_LONG"]
                                 dist_high = round(((orb_high - ltp_now) / orb_high) * 100, 2)
-                                if is_stage2_up and ltp_now >= vwap and -6.0 <= dist_high <= 4.0:
+                                if is_stage2_up and ltp_now >= vwap and -6.0 <= dist_high <= 4.5:
                                     win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
-                                    score_l = round(min(100, (rvol * 20) + (win_l * 0.45) + (ev_l * 10) + max(0, (4.0 - abs(dist_high)) * 6)), 1)
+                                    score_l = round(min(100, (rvol * 20) + (win_l * 0.45) + (ev_l * 10) + max(0, (4.5 - abs(dist_high)) * 6)), 1)
                                     if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= WATCHLIST_MIN_SCORE:
                                         status_l = "BREAKOUT" if (ltp_now > orb_high and rvol >= il_cfg["minRvol"] and cvd > 0) else "FORMING"
-                                        results.append({
+                                        new_results.append({
                                             "ticker": ticker,
                                             "name": f"{comp_name} (VWAP Rs.{vwap} | POC Rs.{session_poc})",
                                             "sector": sector,
@@ -355,12 +362,12 @@ def run_scan():
 
                                 is_cfg = strat_cfg["INTRADAY_SHORT"]
                                 dist_low = round(((ltp_now - orb_low) / orb_low) * 100, 2)
-                                if is_stage4_down and ltp_now <= vwap and -6.0 <= dist_low <= 4.0:
+                                if is_stage4_down and ltp_now <= vwap and -6.0 <= dist_low <= 4.5:
                                     win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
-                                    score_s = round(min(100, (rvol * 20) + (win_s * 0.45) + (ev_s * 10) + max(0, (4.0 - abs(dist_low)) * 6)), 1)
+                                    score_s = round(min(100, (rvol * 20) + (win_s * 0.45) + (ev_s * 10) + max(0, (4.5 - abs(dist_low)) * 6)), 1)
                                     if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= WATCHLIST_MIN_SCORE:
                                         status_s = "BREAKOUT" if (ltp_now < orb_low and rvol >= is_cfg["minRvol"] and cvd < 0) else "FORMING"
-                                        results.append({
+                                        new_results.append({
                                             "ticker": ticker,
                                             "name": f"{comp_name} (VWAP Rs.{vwap} | POC Rs.{session_poc})",
                                             "sector": sector,
@@ -393,7 +400,7 @@ def run_scan():
                                             "candles": candles_daily,
                                         })
                 else:
-                    # Off-market Tight-Range Coil Watchlist (Long & Short)
+                    # Off-market & Weekend Tight-Range Coil Watchlist (Long & Short)
                     prev_range_pct = ((float(curr["High"]) - float(curr["Low"])) / close) * 100
                     if prev_range_pct <= atr_pct * 1.1:
                         il_cfg = strat_cfg["INTRADAY_LONG"]
@@ -405,7 +412,7 @@ def run_scan():
                                 win_l, trades_l, ev_l = quick_historical_edge(df, side="LONG")
                                 score_l = round(min(100, (atr_pct * 8) + (win_l * 0.5) + (ev_l * 10) + max(0, (6.0 - dist_20d) * 5)), 1)
                                 if trades_l >= MIN_BACKTEST_TRADES and win_l >= il_cfg["minWinPct"] and score_l >= 50.0:
-                                    results.append({
+                                    new_results.append({
                                         "ticker": ticker,
                                         "name": f"{comp_name} ({cap_label})",
                                         "sector": sector,
@@ -442,7 +449,7 @@ def run_scan():
                                 win_s, trades_s, ev_s = quick_historical_edge(df, side="SHORT")
                                 score_s = round(min(100, (atr_pct * 8) + (win_s * 0.5) + (ev_s * 10) + max(0, (6.0 - dist_20d) * 5)), 1)
                                 if trades_s >= MIN_BACKTEST_TRADES and win_s >= is_cfg["minWinPct"] and score_s >= 50.0:
-                                    results.append({
+                                    new_results.append({
                                         "ticker": ticker,
                                         "name": f"{comp_name} ({cap_label})",
                                         "sector": sector,
@@ -475,30 +482,26 @@ def run_scan():
         except Exception:
             continue
 
-    print(f"Scan complete: {len(results)} institutional-grade setups found.")
-    results.sort(
+    # Stateful merge during intraday hours: keep overnight/earlier candidates and layer fresh live ones on top
+    if is_intraday_window and old_data:
+        merged = {(x["ticker"], x.get("tradeStyle", "INTRADAY"), x.get("side", "LONG")): x for x in old_data}
+        for item in new_results:
+            key = (item["ticker"], item["tradeStyle"], item["side"])
+            merged[key] = item
+        final_results = list(merged.values())
+    else:
+        final_results = new_results if new_results else old_data
+
+    final_results.sort(
         key=lambda x: (x["status"] == "BREAKOUT", x.get("expectancyR", 0), x["setupScore"]),
         reverse=True,
     )
 
-    # Guard: During intraday hours, never overwrite a populated same-day watchlist with 0 items
-    existing_same_day = False
-    if os.path.exists(RESULTS_FILE):
-        try:
-            old_payload = json.load(open(RESULTS_FILE))
-            if old_payload.get("updatedAt", "").startswith(today_str) and len(old_payload.get("data", [])) > 0:
-                existing_same_day = True
-        except Exception:
-            pass
-
-    if len(results) > 0 or not (is_intraday_window and existing_same_day):
-        payload = {"updatedAt": now_ist.strftime("%Y-%m-%d %H:%M IST"), "data": results}
-        json.dumps(payload)
-        with open(RESULTS_FILE, "w") as f:
-            json.dump(payload, f)
-        print(f"Wrote {len(results)} setups to {RESULTS_FILE}.")
-    else:
-        print("Midday scan returned 0 new setups; preserved existing same-day watchlist.")
+    payload = {"updatedAt": now_ist.strftime("%Y-%m-%d %H:%M IST"), "data": final_results}
+    json.dumps(payload)
+    with open(RESULTS_FILE, "w") as f:
+        json.dump(payload, f)
+    print(f"Scan complete: {len(new_results)} fresh setups | {len(final_results)} total saved to {RESULTS_FILE}.")
 
 
 if __name__ == "__main__":
