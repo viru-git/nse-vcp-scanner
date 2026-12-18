@@ -9,14 +9,16 @@ today_str = now_ist.strftime("%Y-%m-%d")
 
 STATE_FILE = "strategy_state.json"
 JOURNAL_FILE = "trade_journal.json"
+RESULTS_FILE = "vcp_results.json"
 TOPIC = os.environ.get("NTFY_TOPIC")
 
 DEFAULT_STATE = {
     "lastUpdated": today_str,
+    "lastReviewDate": "",
     "strategies": {
-        "INTRADAY_LONG": {"minScore": 72.0, "minRvol": 1.25, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
-        "INTRADAY_SHORT": {"minScore": 72.0, "minRvol": 1.25, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
-        "POSITIONAL_LONG": {"minScore": 72.0, "minRvol": 1.35, "minWinPct": 52.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
+        "INTRADAY_LONG": {"minScore": 70.0, "minRvol": 1.20, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
+        "INTRADAY_SHORT": {"minScore": 70.0, "minRvol": 1.20, "minWinPct": 50.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
+        "POSITIONAL_LONG": {"minScore": 65.0, "minRvol": 1.25, "minWinPct": 45.0, "weight": 1.0, "rollingEV": 0.0, "trades": 0, "wins": 0},
     },
     "dailyHistory": []
 }
@@ -28,9 +30,14 @@ if not os.path.exists(STATE_FILE):
     with open(STATE_FILE, "w") as f:
         json.dump(state, f, indent=2)
 
-# Do NOT grade intraday trades while NSE is still open (wait until after 15:35 IST)
+# Do NOT grade trades while NSE is still open (wait until after 15:35 IST)
 if now_ist.weekday() < 5 and (now_ist.hour, now_ist.minute) < (15, 35):
-    print(f"Market still open ({now_ist.strftime('%H:%M IST')}). Skipping EOD trade grading until after 15:35 IST.")
+    print(f"Market still open ({now_ist.strftime('%H:%M IST')}). Skipping EOD review.")
+    exit(0)
+
+# Deduplicate: send at most ONE EOD AI Review per day
+if state.get("lastReviewDate") == today_str:
+    print(f"EOD AI Review already sent for {today_str}. Skipping duplicate.")
     exit(0)
 
 graded_today = []
@@ -62,21 +69,17 @@ for entry in journal:
         hi, lo = float(bar["High"]), float(bar["Low"])
         if side == "LONG":
             if lo <= sl:
-                outcome_r = -1.0
-                status = "STOPPED"
+                outcome_r, status = -1.0, "STOPPED"
                 break
             if hi >= target_2r:
-                outcome_r = 2.0
-                status = "TARGET_2R"
+                outcome_r, status = 2.0, "TARGET_2R"
                 break
         else:
             if hi >= sl:
-                outcome_r = -1.0
-                status = "STOPPED"
+                outcome_r, status = -1.0, "STOPPED"
                 break
             if lo <= target_2r:
-                outcome_r = 2.0
-                status = "TARGET_2R"
+                outcome_r, status = 2.0, "TARGET_2R"
                 break
 
     if status == "OPEN" and style == "INTRADAY":
@@ -106,19 +109,19 @@ if graded_today:
             continue
         ev = s["rollingEV"]
         win_rate = (s["wins"] / s["trades"]) * 100
-
         if ev < -0.15:
             s["minScore"] = min(85.0, round(s["minScore"] + 2.0, 1))
             s["minRvol"] = min(1.80, round(s["minRvol"] + 0.10, 2))
             s["weight"] = max(0.4, round(s["weight"] - 0.15, 2))
-            tuning_notes.append(f"{strat_key}: Tightened (EV {ev:+.2f}R, Win {win_rate:.0f}%) -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
+            tuning_notes.append(f"{strat_key}: Tightened -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
         elif ev > 0.45:
             s["minScore"] = max(68.0, round(s["minScore"] - 1.0, 1))
             s["minRvol"] = max(1.10, round(s["minRvol"] - 0.05, 2))
             s["weight"] = min(1.5, round(s["weight"] + 0.10, 2))
-            tuning_notes.append(f"{strat_key}: Expanded (EV {ev:+.2f}R, Win {win_rate:.0f}%) -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
+            tuning_notes.append(f"{strat_key}: Expanded -> Score>={s['minScore']}, RVOL>={s['minRvol']}x")
 
 state["lastUpdated"] = today_str
+state["lastReviewDate"] = today_str
 net_r = round(sum(x["outcomeR"] for x in graded_today), 2)
 if graded_today:
     state["dailyHistory"].append({"date": today_str, "trades": len(graded_today), "netR": net_r})
@@ -129,16 +132,30 @@ with open(STATE_FILE, "w") as f:
 with open(JOURNAL_FILE, "w") as f:
     json.dump(journal[-300:], f, indent=2)
 
-print(f"EOD Optimizer complete: Graded={len(graded_today)}, NetR={net_r:+.2f}R")
+# Build Tomorrow's Game Plan from current vcp_results.json
+swing_picks, intra_picks = [], []
+if os.path.exists(RESULTS_FILE):
+    data = json.load(open(RESULTS_FILE)).get("data", [])
+    swing_picks = [f"{x['ticker']} (P:Rs.{x['pivot']}, Win:{x['histWinRate']:.0f}%)" for x in data if x.get("tradeStyle") == "POSITIONAL"][:3]
+    intra_picks = [f"{x['ticker']} [{x['side']}] (P:Rs.{x['pivot']})" for x in data if x.get("tradeStyle") == "INTRADAY"][:3]
 
 if TOPIC:
-    details = "\n".join([f"- {x['ticker']} ({x['side']}): {x['status']} ({x['outcomeR']:+.2f}R)" for x in graded_today])
-    notes = "\n".join(tuning_notes) if tuning_notes else "Parameters held steady."
-    summary_body = f"Graded {len(graded_today)} trades | Net: {net_r:+.2f}R\n{details}\n{notes}".strip()
+    trade_lines = "\n".join([f"- {x['ticker']} ({x['side']}): {x['status']} ({x['outcomeR']:+.2f}R)" for x in graded_today]) if graded_today else "No A+ trades triggered today (staying patient)."
+    tune_lines = "\n".join(tuning_notes) if tuning_notes else "Parameters held steady."
+    next_swing = ", ".join(swing_picks) if swing_picks else "None"
+    next_intra = ", ".join(intra_picks) if intra_picks else "None"
+
+    body = (
+        f"Today: {len(graded_today)} graded | Net: {net_r:+.2f}R\n"
+        f"{trade_lines}\n"
+        f"Tuning: {tune_lines}\n"
+        f"Next Swing: {next_swing}\n"
+        f"Next Intraday: {next_intra}"
+    )
     r = requests.post(
         f"https://ntfy.sh/{TOPIC}",
-        data=summary_body.encode("utf-8"),
-        headers={"Title": f"[EOD AI REVIEW] {today_str} | {net_r:+.2f}R", "Tags": "bar_chart,brain"},
+        data=body.encode("utf-8"),
+        headers={"Title": f"[EOD BRIEFING] {today_str} | {net_r:+.2f}R", "Tags": "bar_chart,brain"},
         timeout=10,
     )
-    print(f"Sent EOD AI Review ntfy: HTTP {r.status_code}")
+    print(f"Sent EOD Briefing ntfy: HTTP {r.status_code}")
