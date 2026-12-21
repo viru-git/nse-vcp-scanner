@@ -74,5 +74,14 @@
     "triggerPrice": 1478.5,
     "stopLoss": 1453.32,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-21 15:29 IST",
+    "ticker": "ENGINERSIN",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 306.9,
+    "stopLoss": 306.24,
+    "graded": false
   }
 ]
