@@ -56,5 +56,14 @@
     "rvol": 1.71,
     "winnablePct": 66.7,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-21 15:05 IST",
+    "ticker": "MEESHO",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 269.6,
+    "stopLoss": 260.17,
+    "graded": false
   }
 ]
