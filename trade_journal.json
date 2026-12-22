@@ -86,7 +86,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 306.9,
     "stopLoss": 306.24,
-    "graded": false
+    "graded": true,
+    "status": "TARGET_2R",
+    "outcomeR": 2.0
   },
   {
     "timestamp": "2026-12-22 10:35 IST",
@@ -95,6 +97,8 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 503.9,
     "stopLoss": 508.98,
-    "graded": false
+    "graded": true,
+    "status": "EOD_EXIT",
+    "outcomeR": 0.24
   }
 ]
