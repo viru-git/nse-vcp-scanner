@@ -16,6 +16,8 @@ STATE_FILE = "strategy_state.json"
 TOPIC = os.environ.get("NTFY_TOPIC")
 
 MAX_EXTENSION_PCT = 2.0  # Skip A+ breakout alerts if price drifted > 2% past trigger
+MIN_BAR_VOL = 5000       # Minimum 5-min bar share volume for A+ alert
+MIN_DAY_VOL = 50000      # Minimum cumulative intraday share volume for A+ alert
 
 if not os.path.exists(RESULTS_FILE):
     print("No vcp_results.json found.")
@@ -91,7 +93,7 @@ for s in stocks:
     if pivot <= 0:
         continue
 
-    # Fix 1: No new INTRADAY entries/alerts after 2:45 PM IST
+    # No new INTRADAY entries/alerts after 2:45 PM IST
     if style == "INTRADAY" and is_past_intraday_cutoff:
         continue
 
@@ -109,7 +111,7 @@ for s in stocks:
         if len(tdf) < 2:
             continue
 
-        # Fix 3: Fall back to last completed 5-min bar if latest bar is still forming (Vol==0 or flat OHLC)
+        # Fall back to last completed 5-min bar if latest bar is still forming (Vol==0 or flat OHLC)
         last_bar = tdf.iloc[-1]
         if len(tdf) >= 3 and (float(last_bar["Volume"]) <= 0 or float(last_bar["High"]) == float(last_bar["Low"])):
             tdf = tdf.iloc[:-1]
@@ -117,20 +119,23 @@ for s in stocks:
         ltp = round(float(tdf["Close"].iloc[-1]), 2)
         cvd, close_pos, poc = compute_footprint(tdf)
         avg_bar_vol = max(1.0, float(tdf["Volume"].iloc[:-1].mean()))
-        rvol = round(float(tdf["Volume"].iloc[-1] / avg_bar_vol), 2)
+        bar_vol = float(tdf["Volume"].iloc[-1])
+        day_vol = float(tdf["Volume"].sum())
+        rvol = round(bar_vol / avg_bar_vol, 2)
+        has_liquidity = (bar_vol >= MIN_BAR_VOL) or (day_vol >= MIN_DAY_VOL)
 
         dist_pct = round(((ltp - pivot) / pivot) * 100, 2) if side == "LONG" else round(((pivot - ltp) / pivot) * 100, 2)
-        # Fix 2: Block chasing extended breakouts (> MAX_EXTENSION_PCT past trigger)
+        # Block chasing extended breakouts (> MAX_EXTENSION_PCT past trigger)
         not_extended = dist_pct <= MAX_EXTENSION_PCT
 
         if side == "LONG":
-            aplus_ok = (ltp >= pivot) and not_extended and (rvol >= min_rvol) and (cvd > 0) and (ltp >= poc) and (close_pos >= 55.0) and (nifty_bias != "BEARISH")
+            aplus_ok = has_liquidity and (ltp >= pivot) and not_extended and (rvol >= min_rvol) and (cvd > 0) and (ltp >= poc) and (close_pos >= 55.0) and (nifty_bias != "BEARISH")
             watch_ok = (-0.5 <= dist_pct <= MAX_EXTENSION_PCT) and (rvol >= 1.0 or ltp >= pivot)
         else:
-            aplus_ok = (ltp <= pivot) and not_extended and (rvol >= min_rvol) and (cvd < 0) and (ltp <= poc) and (close_pos <= 45.0) and (nifty_bias != "BULLISH")
+            aplus_ok = has_liquidity and (ltp <= pivot) and not_extended and (rvol >= min_rvol) and (cvd < 0) and (ltp <= poc) and (close_pos <= 45.0) and (nifty_bias != "BULLISH")
             watch_ok = (-0.5 <= dist_pct <= MAX_EXTENSION_PCT) and (rvol >= 1.0 or ltp <= pivot)
 
-        print(f"Check {ticker} [{style}/{side}]: LTP={ltp}, Trig={pivot}, Dist={dist_pct:+.2f}%, POC={poc}, CVD={cvd:+.0f}, ClosePos={close_pos}%, RVOL={rvol}x, Nifty={nifty_bias} -> A+={aplus_ok}, Watch={watch_ok}")
+        print(f"Check {ticker} [{style}/{side}]: LTP={ltp}, Trig={pivot}, Dist={dist_pct:+.2f}%, Vol={int(bar_vol)}, DayVol={int(day_vol)}, POC={poc}, CVD={cvd:+.0f}, ClosePos={close_pos}%, RVOL={rvol}x, Nifty={nifty_bias} -> A+={aplus_ok}, Watch={watch_ok}")
 
         tier = "APLUS" if aplus_ok else ("WATCH" if watch_ok else None)
         if not tier:
@@ -143,7 +148,7 @@ for s in stocks:
         sent_alerts[alert_key] = now_ist.strftime("%H:%M:%S IST")
         alerts_sent += 1
 
-        # Fix 4: Compute risk and 2R target from actual entry price (LTP)
+        # Compute risk and 2R target from actual entry price (LTP)
         entry_ref = ltp if (side == "LONG" and ltp > pivot) or (side == "SHORT" and ltp < pivot) else pivot
         risk = max(0.05, abs(entry_ref - sl))
         t2r = round(entry_ref + 2 * risk if side == "LONG" else entry_ref - 2 * risk, 2)
@@ -151,7 +156,7 @@ for s in stocks:
         title = f"[{style} {side} | {tag_label}] {ticker} | Win {win_pct:.0f}% (EV {ev:+.2f}R)"
         body = (
             f"LTP: Rs.{ltp} (Trigger: Rs.{pivot}) | SL: Rs.{sl} | 2R: Rs.{t2r}\n"
-            f"RVOL: {rvol}x | CVD: {cvd:+.0f} | POC: Rs.{poc} | ClosePos: {close_pos}% | Nifty: {nifty_bias}"
+            f"Vol: {int(bar_vol):,} | RVOL: {rvol}x | CVD: {cvd:+.0f} | POC: Rs.{poc} | ClosePos: {close_pos}% | Nifty: {nifty_bias}"
         )
 
         if TOPIC:
