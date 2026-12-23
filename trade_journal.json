@@ -100,5 +100,23 @@
     "graded": true,
     "status": "EOD_EXIT",
     "outcomeR": 0.24
+  },
+  {
+    "timestamp": "2026-12-23 09:55 IST",
+    "ticker": "AEGISLOG",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 1504.4,
+    "stopLoss": 1452.7,
+    "graded": false
+  },
+  {
+    "timestamp": "2026-12-23 09:55 IST",
+    "ticker": "CIPLA",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 1540.5,
+    "stopLoss": 1508.7,
+    "graded": false
   }
 ]
