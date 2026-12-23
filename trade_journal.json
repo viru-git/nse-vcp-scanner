@@ -108,7 +108,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 1504.4,
     "stopLoss": 1452.7,
-    "graded": false
+    "graded": true,
+    "status": "EOD_EXIT",
+    "outcomeR": 1.31
   },
   {
     "timestamp": "2026-12-23 09:55 IST",
@@ -117,7 +119,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 1540.5,
     "stopLoss": 1508.7,
-    "graded": false
+    "graded": true,
+    "status": "EOD_EXIT",
+    "outcomeR": 0.54
   },
   {
     "timestamp": "2026-12-23 14:05 IST",
