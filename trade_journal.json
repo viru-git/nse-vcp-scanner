@@ -131,5 +131,14 @@
     "triggerPrice": 325.7,
     "stopLoss": 295.55,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-24 11:35 IST",
+    "ticker": "ATHERENERG",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 2164.4,
+    "stopLoss": 2134.62,
+    "graded": false
   }
 ]
