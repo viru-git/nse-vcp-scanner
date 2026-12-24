@@ -139,6 +139,8 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 2164.4,
     "stopLoss": 2134.62,
-    "graded": false
+    "graded": true,
+    "status": "EOD_EXIT",
+    "outcomeR": -0.15
   }
 ]
