@@ -151,5 +151,14 @@
     "triggerPrice": 341.95,
     "stopLoss": 337.45,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-28 11:25 IST",
+    "ticker": "URBANCO",
+    "side": "LONG",
+    "tradeStyle": "POSITIONAL",
+    "triggerPrice": 202.3,
+    "stopLoss": 185.42,
+    "graded": false
   }
 ]
