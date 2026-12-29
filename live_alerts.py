@@ -15,7 +15,7 @@ JOURNAL_FILE = "trade_journal.json"
 STATE_FILE = "strategy_state.json"
 TOPIC = os.environ.get("NTFY_TOPIC")
 
-MAX_EXTENSION_PCT = 2.0  # Skip A+ breakout alerts if price drifted > 2% past trigger
+MAX_EXTENSION_PCT = 1.0  # Skip A+ breakout alerts if price drifted > 1% past trigger
 MIN_BAR_VOL = 5000       # Minimum 5-min bar share volume for A+ alert
 MIN_DAY_VOL = 50000      # Minimum cumulative intraday share volume for A+ alert
 
