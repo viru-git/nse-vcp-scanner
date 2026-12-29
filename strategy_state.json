@@ -1,13 +1,13 @@
 {
-  "lastUpdated": "2026-12-28",
+  "lastUpdated": "2026-12-29",
   "strategies": {
     "INTRADAY_LONG": {
       "minScore": 68.0,
       "minRvol": 1.1,
       "minWinPct": 50.0,
       "weight": 1.4,
-      "rollingEV": 0.493,
-      "trades": 9,
+      "rollingEV": -0.05,
+      "trades": 11,
       "wins": 8
     },
     "INTRADAY_SHORT": {
@@ -69,7 +69,12 @@
       "date": "2026-12-28",
       "trades": 2,
       "netR": 0.78
+    },
+    {
+      "date": "2026-12-29",
+      "trades": 2,
+      "netR": -1.49
     }
   ],
-  "lastReviewDate": "2026-12-28"
+  "lastReviewDate": "2026-12-29"
 }
