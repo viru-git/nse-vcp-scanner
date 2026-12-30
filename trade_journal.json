@@ -195,5 +195,14 @@
     "graded": true,
     "status": "EOD_EXIT",
     "outcomeR": -0.76
+  },
+  {
+    "timestamp": "2026-12-30 09:55 IST",
+    "ticker": "M&M",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 3507.7,
+    "stopLoss": 3469.8,
+    "graded": false
   }
 ]
