@@ -204,5 +204,14 @@
     "triggerPrice": 3507.7,
     "stopLoss": 3469.8,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-30 10:35 IST",
+    "ticker": "ZYDUSLIFE",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 1316.1,
+    "stopLoss": 1303.12,
+    "graded": false
   }
 ]
