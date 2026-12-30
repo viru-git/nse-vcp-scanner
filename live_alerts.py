@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 IST = timezone(timedelta(hours=5, minutes=30))
 now_ist = datetime.now(IST)
 today_str = now_ist.strftime("%Y-%m-%d")
-is_past_intraday_cutoff = (now_ist.hour, now_ist.minute) >= (14, 15)  # 2:15 PM IST cutoff
+is_past_intraday_cutoff = (now_ist.hour, now_ist.minute) >= (14, 55)  # 2:55 PM IST cutoff
 
 RESULTS_FILE = "vcp_results.json"
 SENT_FILE = "sent_alerts.json"
