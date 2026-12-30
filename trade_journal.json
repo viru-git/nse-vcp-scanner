@@ -222,5 +222,14 @@
     "triggerPrice": 484.2,
     "stopLoss": 488.95,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-30 14:35 IST",
+    "ticker": "UNOMINDA",
+    "side": "LONG",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 1427.8,
+    "stopLoss": 1384.6,
+    "graded": false
   }
 ]
