@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 IST = timezone(timedelta(hours=5, minutes=30))
 now_ist = datetime.now(IST)
 today_str = now_ist.strftime("%Y-%m-%d")
-is_past_intraday_cutoff = (now_ist.hour, now_ist.minute) >= (14, 55)
+is_past_intraday_cutoff = (now_ist.hour, now_ist.minute) >= (14, 15)  # 2:15 PM IST cutoff
 
 RESULTS_FILE = "vcp_results.json"
 SENT_FILE = "sent_alerts.json"
@@ -15,9 +15,10 @@ JOURNAL_FILE = "trade_journal.json"
 STATE_FILE = "strategy_state.json"
 TOPIC = os.environ.get("NTFY_TOPIC")
 
-MAX_EXTENSION_PCT = 1.0  # Skip A+ breakout alerts if price drifted > 1% past trigger
+MAX_EXTENSION_PCT = 1.0  # Skip A+ breakout alerts if price drifted > 1.0% past trigger
 MIN_BAR_VOL = 5000       # Minimum 5-min bar share volume for A+ alert
 MIN_DAY_VOL = 50000      # Minimum cumulative intraday share volume for A+ alert
+MIN_WATCH_RVOL = 0.5     # Minimum RVOL floor for WATCH alerts
 
 if not os.path.exists(RESULTS_FILE):
     print("No vcp_results.json found.")
@@ -93,7 +94,7 @@ for s in stocks:
     if pivot <= 0:
         continue
 
-    # No new INTRADAY entries/alerts after 2:45 PM IST
+    # Rule 2: No new INTRADAY entries/alerts after 2:15 PM IST
     if style == "INTRADAY" and is_past_intraday_cutoff:
         continue
 
@@ -125,15 +126,20 @@ for s in stocks:
         has_liquidity = (bar_vol >= MIN_BAR_VOL) or (day_vol >= MIN_DAY_VOL)
 
         dist_pct = round(((ltp - pivot) / pivot) * 100, 2) if side == "LONG" else round(((pivot - ltp) / pivot) * 100, 2)
-        # Block chasing extended breakouts (> MAX_EXTENSION_PCT past trigger)
         not_extended = dist_pct <= MAX_EXTENSION_PCT
 
         if side == "LONG":
-            aplus_ok = has_liquidity and (ltp >= pivot) and not_extended and (rvol >= min_rvol) and (cvd > 0) and (ltp >= poc) and (close_pos >= 55.0) and (nifty_bias != "BEARISH")
-            watch_ok = (-0.5 <= dist_pct <= MAX_EXTENSION_PCT) and (rvol >= 1.0 or ltp >= pivot)
+            # Rule 1: Long A+ requires Nifty BULLISH
+            nifty_ok_long = (nifty_bias == "BULLISH")
+            aplus_ok = has_liquidity and nifty_ok_long and (ltp >= pivot) and not_extended and (rvol >= min_rvol) and (cvd > 0) and (ltp >= poc) and (close_pos >= 55.0)
+            # Rule 3: Suppress WATCH if RVOL < 0.5x or CVD contradicts direction
+            watch_ok = (-0.5 <= dist_pct <= MAX_EXTENSION_PCT) and (rvol >= MIN_WATCH_RVOL) and (cvd > 0)
         else:
-            aplus_ok = has_liquidity and (ltp <= pivot) and not_extended and (rvol >= min_rvol) and (cvd < 0) and (ltp <= poc) and (close_pos <= 45.0) and (nifty_bias != "BULLISH")
-            watch_ok = (-0.5 <= dist_pct <= MAX_EXTENSION_PCT) and (rvol >= 1.0 or ltp <= pivot)
+            # Rule 1: Short A+ requires Nifty BEARISH (or NEUTRAL with RVOL >= 2.0x)
+            nifty_ok_short = (nifty_bias == "BEARISH") or (nifty_bias == "NEUTRAL" and rvol >= 2.0)
+            aplus_ok = has_liquidity and nifty_ok_short and (ltp <= pivot) and not_extended and (rvol >= min_rvol) and (cvd < 0) and (ltp <= poc) and (close_pos <= 45.0)
+            # Rule 3: Suppress WATCH if RVOL < 0.5x or CVD contradicts direction
+            watch_ok = (-0.5 <= dist_pct <= MAX_EXTENSION_PCT) and (rvol >= MIN_WATCH_RVOL) and (cvd < 0)
 
         print(f"Check {ticker} [{style}/{side}]: LTP={ltp}, Trig={pivot}, Dist={dist_pct:+.2f}%, Vol={int(bar_vol)}, DayVol={int(day_vol)}, POC={poc}, CVD={cvd:+.0f}, ClosePos={close_pos}%, RVOL={rvol}x, Nifty={nifty_bias} -> A+={aplus_ok}, Watch={watch_ok}")
 
