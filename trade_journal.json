@@ -55,7 +55,9 @@
     "score": 76.9,
     "rvol": 1.71,
     "winnablePct": 66.7,
-    "graded": false
+    "graded": true,
+    "status": "STOPPED",
+    "outcomeR": -1.0
   },
   {
     "timestamp": "2026-12-21 15:05 IST",
@@ -203,7 +205,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 3507.7,
     "stopLoss": 3469.8,
-    "graded": false
+    "graded": true,
+    "status": "STOPPED",
+    "outcomeR": -1.0
   },
   {
     "timestamp": "2026-12-30 10:35 IST",
@@ -212,7 +216,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 1316.1,
     "stopLoss": 1303.12,
-    "graded": false
+    "graded": true,
+    "status": "STOPPED",
+    "outcomeR": -1.0
   },
   {
     "timestamp": "2026-12-30 11:05 IST",
@@ -221,7 +227,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 484.2,
     "stopLoss": 488.95,
-    "graded": false
+    "graded": true,
+    "status": "EOD_EXIT",
+    "outcomeR": 0.72
   },
   {
     "timestamp": "2026-12-30 14:35 IST",
@@ -230,6 +238,8 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 1427.8,
     "stopLoss": 1384.6,
-    "graded": false
+    "graded": true,
+    "status": "EOD_EXIT",
+    "outcomeR": 0.05
   }
 ]
