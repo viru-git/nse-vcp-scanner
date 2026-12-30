@@ -213,5 +213,14 @@
     "triggerPrice": 1316.1,
     "stopLoss": 1303.12,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-30 11:05 IST",
+    "ticker": "HDBFS",
+    "side": "SHORT",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 484.2,
+    "stopLoss": 488.95,
+    "graded": false
   }
 ]
