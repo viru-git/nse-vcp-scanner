@@ -259,5 +259,14 @@
     "triggerPrice": 280.85,
     "stopLoss": 256.2,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-31 15:25 IST",
+    "ticker": "SANSERA",
+    "side": "LONG",
+    "tradeStyle": "POSITIONAL",
+    "triggerPrice": 5499.0,
+    "stopLoss": 5240.0,
+    "graded": false
   }
 ]
