@@ -241,5 +241,14 @@
     "graded": true,
     "status": "EOD_EXIT",
     "outcomeR": 0.05
+  },
+  {
+    "timestamp": "2026-12-31 10:35 IST",
+    "ticker": "EMMVEE",
+    "side": "SHORT",
+    "tradeStyle": "INTRADAY",
+    "triggerPrice": 221.7,
+    "stopLoss": 224.3,
+    "graded": false
   }
 ]
