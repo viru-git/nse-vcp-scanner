@@ -250,5 +250,14 @@
     "triggerPrice": 221.7,
     "stopLoss": 224.3,
     "graded": false
+  },
+  {
+    "timestamp": "2026-12-31 15:21 IST",
+    "ticker": "MEESHO",
+    "side": "LONG",
+    "tradeStyle": "POSITIONAL",
+    "triggerPrice": 280.85,
+    "stopLoss": 256.2,
+    "graded": false
   }
 ]
