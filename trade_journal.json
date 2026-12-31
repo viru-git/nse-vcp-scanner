@@ -249,7 +249,9 @@
     "tradeStyle": "INTRADAY",
     "triggerPrice": 221.7,
     "stopLoss": 224.3,
-    "graded": false
+    "graded": true,
+    "status": "STOPPED",
+    "outcomeR": -1.0
   },
   {
     "timestamp": "2026-12-31 15:21 IST",
