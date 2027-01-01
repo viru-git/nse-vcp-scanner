@@ -270,5 +270,14 @@
     "triggerPrice": 5499.0,
     "stopLoss": 5240.0,
     "graded": false
+  },
+  {
+    "timestamp": "2027-01-01 12:51 IST",
+    "ticker": "STARHEALTH",
+    "side": "LONG",
+    "tradeStyle": "POSITIONAL",
+    "triggerPrice": 659.3,
+    "stopLoss": 612.85,
+    "graded": false
   }
 ]
