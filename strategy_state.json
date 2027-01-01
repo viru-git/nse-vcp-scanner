@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-31",
+  "lastUpdated": "2027-01-01",
   "strategies": {
     "INTRADAY_LONG": {
       "minScore": 72.0,
@@ -86,5 +86,5 @@
       "netR": -1.0
     }
   ],
-  "lastReviewDate": "2026-12-31"
+  "lastReviewDate": "2027-01-01"
 }
